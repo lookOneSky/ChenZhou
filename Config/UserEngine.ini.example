@@ -1,0 +1,9 @@
+; Copy to UserEngine.ini and fill in local credentials as needed.
+; UserEngine.ini is ignored by Git.
+
+[/Script/AndroidFileServerEditor.AndroidFileServerRuntimeSettings]
+SecurityToken=
+
+[/Script/CesiumRuntime.CesiumRuntimeSettings]
+DefaultIonAccessTokenId=
+DefaultIonAccessToken=

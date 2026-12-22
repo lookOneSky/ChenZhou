@@ -1,0 +1,34 @@
+# Unreal content and large data assets are kept locally for now.
+Content/
+
+# Generated Unreal files, including plugin build output.
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+
+# Generated IDE files and machine-specific settings.
+.vs/
+.idea/
+.vscode/
+*.sln
+*.suo
+*.user
+*.VC.db
+*.VC.opendb
+*.opensdf
+*.sdf
+*.sln.docstates
+Thumbs.db
+.DS_Store
+
+# Local credentials and Unreal user configuration.
+**/Config/User*.ini
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Engine sample download helpers are not required by this project.
+/Samples/
