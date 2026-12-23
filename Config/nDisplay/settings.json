@@ -1,0 +1,56 @@
+{
+  "description": "ChenZhou front, floor, left and right outputs",
+  "engine_dir": "",
+  "follow_player_camera": true,
+  "geometry_cm": {
+    "front_width": 400,
+    "front_height": 300,
+    "floor_height": 400,
+    "left_width": 400,
+    "right_width": 400
+  },
+  "view_origin_cm": {
+    "x": 0,
+    "y": 0,
+    "z": 160
+  },
+  "host": "127.0.0.1",
+  "window_origin_px": {
+    "x": 0,
+    "y": 0
+  },
+  "screens": {
+    "front": {
+      "output_rect_px": {
+        "x": 1000,
+        "y": 0,
+        "width": 960,
+        "height": 540
+      }
+    },
+    "floor": {
+      "output_rect_px": {
+        "x": 1000,
+        "y": 580,
+        "width": 960,
+        "height": 540
+      }
+    },
+    "left": {
+      "output_rect_px": {
+        "x": 0,
+        "y": 0,
+        "width": 960,
+        "height": 540
+      }
+    },
+    "right": {
+      "output_rect_px": {
+        "x": 2000,
+        "y": 0,
+        "width": 960,
+        "height": 540
+      }
+    }
+  }
+}

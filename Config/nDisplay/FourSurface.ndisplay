@@ -1,0 +1,229 @@
+{
+  "nDisplay": {
+    "description": "ChenZhou front, floor, left and right outputs",
+    "version": "5.00",
+    "assetPath": "",
+    "misc": {
+      "bFollowLocalPlayerCamera": true,
+      "bExitOnEsc": true,
+      "bOverrideViewportsFromExternalConfig": true,
+      "bOverrideTransformsFromExternalConfig": true
+    },
+    "scene": {
+      "xforms": {
+        "room_origin": {
+          "parentId": "",
+          "location": {
+            "x": 0,
+            "y": 0,
+            "z": -160
+          },
+          "rotation": {
+            "pitch": 0,
+            "yaw": 0,
+            "roll": 0
+          }
+        }
+      },
+      "cameras": {
+        "DefaultViewPoint": {
+          "parentId": "",
+          "location": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "rotation": {
+            "pitch": 0,
+            "yaw": 0,
+            "roll": 0
+          },
+          "interpupillaryDistance": 6.4,
+          "swapEyes": false,
+          "stereoOffset": "none"
+        }
+      },
+      "screens": {
+        "scr_front": {
+          "parentId": "room_origin",
+          "location": {
+            "x": 200.0,
+            "y": 0,
+            "z": 150.0
+          },
+          "rotation": {
+            "pitch": 0,
+            "yaw": 0,
+            "roll": 0
+          },
+          "size": {
+            "width": 400,
+            "height": 300
+          }
+        },
+        "scr_floor": {
+          "parentId": "room_origin",
+          "location": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "rotation": {
+            "pitch": -90,
+            "yaw": 0,
+            "roll": 0
+          },
+          "size": {
+            "width": 400,
+            "height": 400
+          }
+        },
+        "scr_left": {
+          "parentId": "room_origin",
+          "location": {
+            "x": 0.0,
+            "y": -200.0,
+            "z": 150.0
+          },
+          "rotation": {
+            "pitch": 0,
+            "yaw": -90,
+            "roll": 0
+          },
+          "size": {
+            "width": 400,
+            "height": 300
+          }
+        },
+        "scr_right": {
+          "parentId": "room_origin",
+          "location": {
+            "x": 0.0,
+            "y": 200.0,
+            "z": 150.0
+          },
+          "rotation": {
+            "pitch": 0,
+            "yaw": 90,
+            "roll": 0
+          },
+          "size": {
+            "width": 400,
+            "height": 300
+          }
+        }
+      }
+    },
+    "cluster": {
+      "primaryNode": {
+        "id": "node_0",
+        "ports": {
+          "ClusterSync": 41001,
+          "ClusterEventsJson": 41003,
+          "ClusterEventsBinary": 41004
+        }
+      },
+      "sync": {
+        "renderSyncPolicy": {
+          "type": "ethernet",
+          "parameters": {}
+        },
+        "inputSyncPolicy": {
+          "type": "ReplicatePrimary",
+          "parameters": {}
+        }
+      },
+      "nodes": {
+        "node_0": {
+          "host": "127.0.0.1",
+          "sound": true,
+          "fullScreen": false,
+          "window": {
+            "x": 0,
+            "y": 0,
+            "w": 2960,
+            "h": 1120
+          },
+          "viewports": {
+            "vp_front": {
+              "camera": "DefaultViewPoint",
+              "bufferRatio": 1,
+              "gPUIndex": -1,
+              "allowCrossGPUTransfer": false,
+              "isShared": false,
+              "region": {
+                "x": 1000,
+                "y": 0,
+                "w": 960,
+                "h": 540
+              },
+              "projectionPolicy": {
+                "type": "simple",
+                "parameters": {
+                  "screen": "scr_front"
+                }
+              }
+            },
+            "vp_floor": {
+              "camera": "DefaultViewPoint",
+              "bufferRatio": 1,
+              "gPUIndex": -1,
+              "allowCrossGPUTransfer": false,
+              "isShared": false,
+              "region": {
+                "x": 1000,
+                "y": 580,
+                "w": 960,
+                "h": 540
+              },
+              "projectionPolicy": {
+                "type": "simple",
+                "parameters": {
+                  "screen": "scr_floor"
+                }
+              }
+            },
+            "vp_left": {
+              "camera": "DefaultViewPoint",
+              "bufferRatio": 1,
+              "gPUIndex": -1,
+              "allowCrossGPUTransfer": false,
+              "isShared": false,
+              "region": {
+                "x": 0,
+                "y": 0,
+                "w": 960,
+                "h": 540
+              },
+              "projectionPolicy": {
+                "type": "simple",
+                "parameters": {
+                  "screen": "scr_left"
+                }
+              }
+            },
+            "vp_right": {
+              "camera": "DefaultViewPoint",
+              "bufferRatio": 1,
+              "gPUIndex": -1,
+              "allowCrossGPUTransfer": false,
+              "isShared": false,
+              "region": {
+                "x": 2000,
+                "y": 0,
+                "w": 960,
+                "h": 540
+              },
+              "projectionPolicy": {
+                "type": "simple",
+                "parameters": {
+                  "screen": "scr_right"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
