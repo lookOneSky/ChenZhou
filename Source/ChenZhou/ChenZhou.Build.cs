@@ -10,7 +10,8 @@ public class ChenZhou : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "VictoryBPLibrary", "VaRest", "CesiumRuntime"});
 
-		PrivateDependencyModuleNames.AddRange(new string[] {  });
+		// Android 输入兼容组件保留 Pixel Streaming 的 JSON 辅助功能。
+		PrivateDependencyModuleNames.AddRange(new string[] { "Json" });
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });

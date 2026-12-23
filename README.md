@@ -23,6 +23,26 @@ Unreal Engine 5.4 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 单机正面、地面、左侧、右侧的 nDisplay 配置位于 [Config/nDisplay](Config/nDisplay/README.md)。在 `settings.json` 中设置正面宽高、地面纵深及两侧宽度，运行 `Generate.bat` 更新配置，或运行 `Launch.bat` 生成并启动四面输出。项目已启用 nDisplay 和编辑器中的 Switchboard。
 
+## Android 打包
+
+运行 [Script/Pack/PakAndroid.bat](Script/Pack/PakAndroid.bat)，默认打包 Shipping / ASTC；`PakAndroid.bat debug ETC2` 使用 DebugGame / ETC2，追加 `--dry-run` 可预览命令。脚本使用工程关联的 Unreal Engine，可通过环境变量 `UE_ENGINE_ROOT` 指定引擎安装目录。需要完整场景资源及 UE 5.4 对应的 Android SDK、NDK 和 JDK。
+
+[Config/Android/AndroidEngine.ini](Config/Android/AndroidEngine.ini) 固定使用 SDK / Target SDK 34 与 Build-tools 34.0.0，避免选中本机更高版本；NDK 使用 r25b，JDK 使用 17。参见 [UE 5.4 Android 环境要求](https://dev.epicgames.com/documentation/en-us/unreal-engine/android-development-requirements-for-unreal-engine?application_version=5.4)。
+
+首次打包会将引擎 Marketplace 中的 DLSS、NIS、StreamlineNGXCommon 复制到项目 `Plugins/`（已有副本不覆盖），使 Android 从源码编译并保留蓝图节点；Win64 二进制保留供 Cook 使用。插件副本与产物不提交 Git，`--dry-run` 只预览复制操作。
+
+打包会先构建项目编辑器模块，再构建 Android 游戏。Android 兼容输入组件保留 JSON 辅助逻辑，手机不启用 WebRTC 串流，无需修改现有蓝图。
+
+Cook 范围为 `Content/MAP` 下的全部业务地图（含子目录）及其依赖；FluidFlux、FluidNinja 的 81 张第三方示例地图不作为打包入口。脚本会列出选中的地图，缺少业务地图时直接报错。
+
+Android Cook 排除 VirtualProductionUtilities 和 Landmass 的蓝图笔刷工具内容，避免这些编辑器资源引用 NeverCook 内容；该设置仅在 AndroidCook 配置层生效。
+
+脚本会为项目本地 Cesium 源码补齐 Cook 保护，烹饪时不拉取外部 3D Tiles 数据；地图中的 URL 保留，手机运行时仍需可访问的实际数据地址。
+
+安装包输出到 `Pack/年月日时分/`，日志保存在 `Pack/年月日时分-BuildCookRun.log`，发布基线保存在 `Pack/Releases/年月日时分/`。重复运行会为输出目录追加序号，保留已有产物；仅明确的 Cook 失败会跳过 Build 重试一次。`Pack/` 中的生成文件不提交 Git。
+
+部分水体和水下后处理材质使用 ES3.1 不支持的 SceneColor / GBuffer 功能，Cook 会记录警告并使用默认材质；对应效果仍需移动端材质适配。当前场景还引用 `C:/3DTiles/`、`D:/3DTiles/` 外部数据，这些盘符路径不能在 Android 上使用，数据也不会自动进入 APK/OBB，需要另行提供手机可访问的数据源。
+
 ## 第三方插件
 
 - [VaRest](https://github.com/ufna/VaRest)：Vladimir Alyamkin，许可见 `Plugins/VaRestPlugin/LICENSE`。
