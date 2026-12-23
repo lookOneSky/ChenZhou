@@ -9,6 +9,7 @@ Saved/
 /DasUESkill.json
 
 # Generated IDE files and machine-specific settings.
+.svn/
 .vs/
 .idea/
 .vscode/

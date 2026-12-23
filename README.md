@@ -19,6 +19,10 @@ Unreal Engine 5.4 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 当前 `DefaultEngine.ini` 仍引用原工程的地图和 GameInstance；使用完整场景前需恢复相应 `Content/`。
 
+## 四面显示输出
+
+单机正面、地面、左侧、右侧的 nDisplay 配置位于 [Config/nDisplay](Config/nDisplay/README.md)。在 `settings.json` 中设置正面宽高、地面纵深及两侧宽度，运行 `Generate.bat` 更新配置，或运行 `Launch.bat` 生成并启动四面输出。项目已启用 nDisplay 和编辑器中的 Switchboard。
+
 ## 第三方插件
 
 - [VaRest](https://github.com/ufna/VaRest)：Vladimir Alyamkin，许可见 `Plugins/VaRestPlugin/LICENSE`。

@@ -369,11 +369,13 @@ UStaticMesh* UVictoryBPFunctionLibrary::CreateStaticMeshAssetFromDynamicMesh(
 	Status = "Victory!";
 	Success = true;
 	return ResultData.StaticMesh;
-	#endif
+	#else
 	
+	// Only non-editor builds need this fallback.
 	Status = "This node is for Editor Builds only, but does create static mesh assets that can ship with your packaged game! ♥ Rama";
 	Success = false;
 	return nullptr;
+	#endif
 }
 
 bool UVictoryBPFunctionLibrary::GetStaticMeshVertexLocations(UStaticMeshComponent* Comp, TArray<FVector>& VertexPositions, int32 LodIndex)
