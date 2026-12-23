@@ -6,6 +6,7 @@ Binaries/
 Intermediate/
 DerivedDataCache/
 Saved/
+/DasUESkill.json
 
 # Generated IDE files and machine-specific settings.
 .vs/
@@ -32,3 +33,6 @@ Thumbs.db
 
 # Engine sample download helpers are not required by this project.
 /Samples/
+
+# Cesium is a separately installed local dependency.
+/Plugins/cesium-unreal/

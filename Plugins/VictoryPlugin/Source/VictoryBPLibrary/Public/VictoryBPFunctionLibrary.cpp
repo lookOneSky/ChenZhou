@@ -31,6 +31,8 @@
 
 //Char
 #include "GameFramework/Character.h"
+// UE5.4 FInputKeyParams definition.
+#include "GameFramework/PlayerInput.h"
 
 //Skel
 #include "Components/SkeletalMeshComponent.h"
@@ -278,7 +280,7 @@ UStaticMesh* UVictoryBPFunctionLibrary::CreateStaticMeshAssetFromDynamicMesh(
 	{
 		Status = "Could not create the specified directory tree";
 		Success = false;
-		return false;
+		return nullptr;
 	}
 	
 	//Remove ext before sending to AssetUtils
@@ -358,7 +360,7 @@ UStaticMesh* UVictoryBPFunctionLibrary::CreateStaticMeshAssetFromDynamicMesh(
 	{
 		Status = "UE::AssetUtils::ECreateStaticMeshResult is ECreateModelingObjectResult::Failed_AssetCreationFailed";
 		Success = false;
-		return false;
+		return nullptr;
 	}
   
 	// End of code from PublicEditorModelingObjectsCreationAPI.cpp

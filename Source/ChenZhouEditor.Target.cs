@@ -9,6 +9,8 @@ public class ChenZhouEditorTarget : TargetRules
 	{
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V2;
+		// 与 UE 5.4 编辑器共享构建产物时保持一致。
+		WindowsPlatform.bStrictConformanceMode = true;
 
 		ExtraModuleNames.AddRange( new string[] { "ChenZhou" } );
 	}
