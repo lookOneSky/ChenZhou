@@ -1,36 +1,88 @@
 {
-	"FileVersion": 3,
-	"EngineAssociation": "5.4",
 	"Category": "",
 	"Description": "",
+	"EngineAssociation": "5.8",
+	"FileVersion": 3,
 	"Modules": [
 		{
-			"Name": "ChenZhou",
-			"Type": "Runtime",
-			"LoadingPhase": "Default",
 			"AdditionalDependencies": [
 				"Engine"
-			]
+			],
+			"LoadingPhase": "Default",
+			"Name": "ChenZhou",
+			"Type": "Runtime"
 		}
 	],
 	"Plugins": [
 		{
-			"Name": "ModelingToolsEditorMode",
 			"Enabled": true,
+			"Name": "ModelingToolsEditorMode",
 			"TargetAllowList": [
 				"Editor"
 			]
 		},
 		{
-			"Name": "CesiumForUnreal",
 			"Enabled": true,
 			"MarketplaceURL": "com.epicgames.launcher://ue/marketplace/content/87b0d05800a545d49bf858ef3458c4f7",
+			"Name": "CesiumForUnreal",
 			"SupportedTargetPlatforms": [
 				"Win64",
 				"Mac",
 				"Linux",
 				"Android",
 				"IOS"
+			]
+		},
+		{
+			"Enabled": true,
+			"Name": "PythonScriptPlugin"
+		},
+		{
+			"Enabled": true,
+			"Name": "DasVRSpaceExtra",
+			"PlatformAllowList": [
+				"Win64",
+				"Android"
+			]
+		},
+		{
+			"Enabled": true,
+			"Name": "PicoSpatialAudio",
+			"PlatformAllowList": [
+				"Win64",
+				"Android"
+			]
+		},
+		{
+			"Enabled": true,
+			"Name": "PixelStreaming",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux",
+				"Mac"
+			]
+		},
+		{
+			"Enabled": true,
+			"Name": "DLSS"
+		},
+		{
+			"Enabled": true,
+			"Name": "NIS"
+		},
+		{
+			"Enabled": true,
+			"Name": "nDisplay",
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"Linux"
+			]
+		},
+		{
+			"Enabled": true,
+			"Name": "Switchboard",
+			"TargetAllowList": [
+				"Editor"
 			]
 		}
 	]

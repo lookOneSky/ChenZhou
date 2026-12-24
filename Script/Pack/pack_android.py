@@ -72,6 +72,11 @@ def find_engine(project, requested=None):
 def android_environment(engine, settings, requested_java=None):
     """Select the engine's SDK/NDK and JDK 21 only for packaging child processes."""
     environment = os.environ.copy()
+    # Zen uses bracketed IPv6 URLs; keep all loopback requests off inherited proxies.
+    proxy_bypass = environment.get("no_proxy") or environment.get("NO_PROXY", "")
+    proxy_bypass = ",".join(filter(None, [proxy_bypass, "localhost", "127.0.0.1", "::1", "[::1]"]))
+    environment["NO_PROXY"] = proxy_bypass
+    environment["no_proxy"] = proxy_bypass
     sdk = Path(settings.get("sdk_root") or environment.get("ANDROID_HOME") or environment.get("ANDROID_SDK_ROOT") or
                str(Path(environment["LOCALAPPDATA"]) / "Android/Sdk")).expanduser().resolve()
     sdk_settings = engine / "Config/Android/Android_SDK.json"
@@ -137,6 +142,43 @@ def ensure_local_plugins(project_root, engine, dry_run):
         print(("Would copy plugin: " if dry_run else "Copying plugin: ") + str(source) + " -> " + str(destination), flush=True)
         if not dry_run:
             shutil.copytree(source, destination, ignore=shutil.ignore_patterns("Intermediate", ".git", ".svn", "*.pdb"))
+
+
+def ensure_android_geos(project_root, settings, dry_run):
+    """Restore missing ARM64 libraries from an explicitly configured matching SDK."""
+    destination = project_root / "Plugins/DasApplication/Source/ThirdParty/geos"
+    libraries = [Path("lib/Android/arm64-v8a") / name for name in ("libgeos.a", "libgeos_c.a")]
+    missing = [relative for relative in libraries if not (destination / relative).is_file()]
+    if not missing:
+        return
+    requested = settings.get("geos_root")
+    if not requested:
+        raise RuntimeError("Android GEOS libraries are missing. Set android.geos_root to a matching GEOS SDK directory.")
+    source = Path(requested).expanduser()
+    if not source.is_absolute():
+        source = project_root / source
+    source = source.resolve()
+    versions = []
+    for root in (destination, source):
+        header = root / "include/geos/geos/version.h"
+        match = re.search(r'^#define\s+GEOS_VERSION\s+"([^"]+)"',
+                          header.read_text(encoding="utf-8-sig"), re.MULTILINE)
+        if not match:
+            raise RuntimeError("Cannot read GEOS version: " + str(header))
+        versions.append(match.group(1))
+    if versions[0] != versions[1]:
+        raise RuntimeError("GEOS version mismatch: project " + versions[0] + ", source " + versions[1])
+    # Check every source before copying so an incomplete SDK fails before UAT.
+    for relative in missing:
+        with (source / relative).open("rb") as library:
+            if library.read(8) != b"!<arch>\n":
+                raise RuntimeError("Invalid GEOS static archive: " + str(source / relative))
+    for relative in missing:
+        print(("Would copy GEOS " if dry_run else "Copying GEOS ") + versions[0] + ": " +
+              str(source / relative) + " -> " + str(destination / relative), flush=True)
+        if not dry_run:
+            (destination / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / relative, destination / relative)
 
 
 def prepare_cesium_cook_guard(project_root, dry_run):
@@ -392,7 +434,7 @@ def main():
         "-manifests", "-stage", "-package", "-clientconfig=" + configuration, "-unrealexe=" + str(editor),
         "-target=" + project.stem, "-cookflavor=" + args.cook_flavor,
         "-AdditionalCookerOptions=-CustomConfig=AndroidCook -UserDir=" + cook_user.as_posix(),
-        "-skipcookingeditorcontent", "-archive", "-archivedirectory=" + str(output),
+        "-archive", "-archivedirectory=" + str(output),
         "-iostore", "-nocompileuat",
         "-createreleaseversionroot=" + str(output_root / "Releases"), "-createreleaseversion=" + version,
     ]
@@ -409,6 +451,7 @@ def main():
     print("Baseline: " + str(output_root / "Releases" / version), flush=True)
     print("Log: " + str(log_path), flush=True)
     print("Command: " + subprocess.list2cmdline(command), flush=True)
+    ensure_android_geos(project_root, android, args.dry_run)
     prepare_cesium_cook_guard(project_root, args.dry_run)
     ensure_local_plugins(project_root, engine, args.dry_run)
     if args.dry_run:

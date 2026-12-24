@@ -35,13 +35,19 @@ VR 与 Android 配置参考本机 `S:/CodeAll/GuangZhouGAJ`，使用同款 UE 5.
 
 [Config/Android/AndroidEngine.ini](Config/Android/AndroidEngine.ini) 固定使用编译 SDK 36 与 Build-tools 36.0.0；NDK 使用 `27.2.12479018`（r27c），JDK 使用 21，与参考工程和本机 UE 5.8 的 `Engine/Config/Android/Android_SDK.json` 一致。Min / Target SDK 按参考工程设为 29，数据打入 APK。脚本仅为打包子进程设置工具链环境，不修改系统环境变量。
 
+打包子进程的代理排除项包含 `localhost`、`127.0.0.1`、`::1` 和 `[::1]`，供 UAT 直接访问本地 Zen 服务，并保留已有的其他代理排除项。
+
 首次打包会将引擎 Marketplace 中的 DLSS、NIS、StreamlineNGXCommon 复制到项目 `Plugins/`（已有副本不覆盖），使 Android 从源码编译并保留蓝图节点；Win64 二进制保留供 Cook 使用。插件副本与产物不提交 Git，`--dry-run` 只预览复制操作。
+
+缺少 Android GEOS 静态库时，在 JSON 的 `android.geos_root` 指定含匹配版本头文件及 `lib/Android/arm64-v8a/libgeos.a`、`libgeos_c.a` 的本地 SDK。脚本校验版本和静态库格式后仅复制缺失文件，提前报告依赖问题；当前使用参考工程 `GuangZhouGAJ` 的 GEOS 3.14.1。
 
 打包会先构建项目编辑器模块，再构建 Android 游戏。Android 兼容输入组件保留 JSON 辅助逻辑，手机不启用 WebRTC 串流，无需修改现有蓝图。
 
 Cook 范围为 `Content/MAP` 下的全部业务地图（含子目录）及其依赖；FluidFlux、FluidNinja 的 81 张第三方示例地图不作为打包入口。脚本会列出选中的地图，缺少业务地图时直接报错。
 
 Android Cook 排除 VirtualProductionUtilities 和 Landmass 的蓝图笔刷工具内容，避免这些编辑器资源引用 NeverCook 内容；同时包含 `/DasVRSpace` 资源，并使用 Pak、IoStore 和压缩。该设置仅在 AndroidCook 配置层生效。
+
+引擎默认纹理按实际运行时依赖参与 Cook，避免多边形材质引用的 `DefaultAlphaTexture` 被误排除。
 
 脚本会为项目本地 Cesium 源码补齐 Cook 保护，烹饪时不拉取外部 3D Tiles 数据；地图中的 URL 保留，手机运行时仍需可访问的实际数据地址。
 
