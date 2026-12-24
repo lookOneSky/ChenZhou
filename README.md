@@ -1,17 +1,19 @@
 # ChenZhou
 
-Unreal Engine 5.4 工程，包含洪水时序数据读取与相关 C++ 类型。
+Unreal Engine 5.8 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 仓库保留项目源码、默认配置、工程描述，以及 VaRest 和 VictoryBPLibrary 插件源码。所有 `Content/`（包括插件内的同名目录）、大型数据资产、编译产物、缓存和生成的 IDE 工程文件暂不提交。地图、蓝图和数据需要另行取得，仅克隆此仓库无法还原完整场景。
 
 ## 开发环境
 
-- Unreal Engine 5.4 与对应的 C++ 编译工具链。
-- 安装兼容 UE 5.4 的 Cesium for Unreal；项目依赖 `CesiumRuntime`，仓库未附带 Cesium 插件。
-- 安装兼容 UE 5.4 的 DLSS 和 NIS；启动界面蓝图依赖这些插件，项目同时启用了引擎内置的 Pixel Streaming。
-- 本地插件位于 `Plugins/VaRestPlugin` 和 `Plugins/VictoryPlugin`，已修复 UE 5.4 编译兼容问题，插件描述使用 `EngineVersion` `5.4.0`。
+- Unreal Engine 5.8 与对应的 C++ 编译工具链；本机安装版本为 5.8.4。
+- 安装兼容 UE 5.8 的 Cesium for Unreal；项目依赖 `CesiumRuntime`，仓库未附带 Cesium 插件。
+- 安装兼容 UE 5.8 的 DLSS 和 NIS；启动界面蓝图依赖这些插件，项目同时启用了引擎内置的 Pixel Streaming。
+- 本地 VaRest 和 VictoryBPLibrary 源码位于 `Plugins/VaRestPlugin` 和 `Plugins/VictoryPlugin`，升级引擎后需要重新构建插件及项目模块。
 
 安装依赖后，右键 `ChenZhou.uproject` 生成 Visual Studio 工程文件，再编译 `ChenZhouEditor`。
+
+本轮 UE 5.8 迁移完成工程、脚本和已确认的源码接口调整，仅做静态检查和命令预览，尚未编译验证。现有 5.4 编辑器需保存并关闭后再用 5.8 打开；旧模块需重新构建。本地 Cesium 仍为 2.15，与参考工程的定制 2.30 不同，DasApplication 等插件同步时还需核对配套的 Cesium 源码与原生库。
 
 ## 本机配置
 
@@ -25,9 +27,13 @@ Unreal Engine 5.4 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 ## Android 打包
 
-运行 [Script/Pack/PakAndroid.bat](Script/Pack/PakAndroid.bat)，默认打包 Shipping / ASTC；`PakAndroid.bat debug ETC2` 使用 DebugGame / ETC2，追加 `--dry-run` 可预览命令。脚本使用工程关联的 Unreal Engine，可通过环境变量 `UE_ENGINE_ROOT` 指定引擎安装目录。需要完整场景资源及 UE 5.4 对应的 Android SDK、NDK 和 JDK。
+VR 与 Android 配置参考本机 `S:/CodeAll/GuangZhouGAJ`，使用同款 UE 5.8，保留郴州地图、GameInstance、桌面输入及 Pixel Streaming 兼容组件。项目启用 DasVRSpaceExtra 与 PicoSpatialAudio，需准备完整的 DasUnreal、DasApplication、DasVRSpace、DasWaseBase 和 PICO SDK 依赖；插件源码与资源需兼容 UE 5.8。
 
-[Config/Android/AndroidEngine.ini](Config/Android/AndroidEngine.ini) 固定使用 SDK / Target SDK 34 与 Build-tools 34.0.0，避免选中本机更高版本；NDK 使用 r25b，JDK 使用 17。参见 [UE 5.4 Android 环境要求](https://dev.epicgames.com/documentation/en-us/unreal-engine/android-development-requirements-for-unreal-engine?application_version=5.4)。
+默认以 VR 模式启动，加入 PICO 手柄映射并关闭虚拟触摸摇杆。移动端使用 Vulkan / ARM64、Mobile Multi-View 和 LDR；Android 性能参数与参考工程一致，MSAA 为 1、PICO 分辨率倍率为 0.55，保留 Niagara GPU 粒子。
+
+运行 [Script/Pack/PakAndroid.bat](Script/Pack/PakAndroid.bat)，默认打包 Development / ASTC；`PakAndroid.bat shipping` 使用 Shipping，`PakAndroid.bat debug ETC2` 保留 DebugGame / ETC2 用法，追加 `--dry-run` 可预览命令。默认配置及日志采集参数位于 [pack_android.json](Script/Pack/pack_android.json)。脚本使用工程关联的 Unreal Engine，可通过环境变量 `UE_ENGINE_ROOT` 指定引擎安装目录。需要完整场景资源及 UE 5.8 对应的 Android SDK、NDK 和 JDK。
+
+[Config/Android/AndroidEngine.ini](Config/Android/AndroidEngine.ini) 固定使用编译 SDK 36 与 Build-tools 36.0.0；NDK 使用 `27.2.12479018`（r27c），JDK 使用 21，与参考工程和本机 UE 5.8 的 `Engine/Config/Android/Android_SDK.json` 一致。Min / Target SDK 按参考工程设为 29，数据打入 APK。脚本仅为打包子进程设置工具链环境，不修改系统环境变量。
 
 首次打包会将引擎 Marketplace 中的 DLSS、NIS、StreamlineNGXCommon 复制到项目 `Plugins/`（已有副本不覆盖），使 Android 从源码编译并保留蓝图节点；Win64 二进制保留供 Cook 使用。插件副本与产物不提交 Git，`--dry-run` 只预览复制操作。
 
@@ -35,11 +41,13 @@ Unreal Engine 5.4 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 Cook 范围为 `Content/MAP` 下的全部业务地图（含子目录）及其依赖；FluidFlux、FluidNinja 的 81 张第三方示例地图不作为打包入口。脚本会列出选中的地图，缺少业务地图时直接报错。
 
-Android Cook 排除 VirtualProductionUtilities 和 Landmass 的蓝图笔刷工具内容，避免这些编辑器资源引用 NeverCook 内容；该设置仅在 AndroidCook 配置层生效。
+Android Cook 排除 VirtualProductionUtilities 和 Landmass 的蓝图笔刷工具内容，避免这些编辑器资源引用 NeverCook 内容；同时包含 `/DasVRSpace` 资源，并使用 Pak、IoStore 和压缩。该设置仅在 AndroidCook 配置层生效。
 
 脚本会为项目本地 Cesium 源码补齐 Cook 保护，烹饪时不拉取外部 3D Tiles 数据；地图中的 URL 保留，手机运行时仍需可访问的实际数据地址。
 
 安装包输出到 `Pack/年月日时分/`，日志保存在 `Pack/年月日时分-BuildCookRun.log`，发布基线保存在 `Pack/Releases/年月日时分/`。重复运行会为输出目录追加序号，保留已有产物；仅明确的 Cook 失败会跳过 Build 重试一次。`Pack/` 中的生成文件不提交 Git。
+
+PICO 通过 USB 连接并完成 ADB 授权后，运行 `PakAndroid.bat --collect-logs` 采集 logcat、设备权限和 Das 数据诊断日志，结果保存在 `Script/Logs/年月日时分/`。采集不安装或重启应用；可加 `--dry-run` 预览，多设备时在 JSON 中填写序列号。
 
 部分水体和水下后处理材质使用 ES3.1 不支持的 SceneColor / GBuffer 功能，Cook 会记录警告并使用默认材质；对应效果仍需移动端材质适配。当前场景还引用 `C:/3DTiles/`、`D:/3DTiles/` 外部数据，这些盘符路径不能在 Android 上使用，数据也不会自动进入 APK/OBB，需要另行提供手机可访问的数据源。
 

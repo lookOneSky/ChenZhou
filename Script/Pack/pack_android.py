@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import winreg
+import zipfile
 
 
 COOK_FAILURE = re.compile(
@@ -17,32 +18,98 @@ COOK_FAILURE = re.compile(
     r"CookResults:\s*(?:Error|Failed)|LogCook:\s*Error|ExitCode\s*=\s*25\b",
     re.IGNORECASE,
 )
+NIAGARA_COMPILE_FAILURE = re.compile(
+    r"^LogNiagara:\s*(?:Warning|Error):[^\r\n]*\berror(?:\s+[A-Za-z]+\d+)?:",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
-def find_engine(project):
+def find_engine(project, requested=None):
     """Use an explicit local override before the project's engine association."""
-    override = os.environ.get("UE_ENGINE_ROOT")
+    association = json.loads(project.read_text(encoding="utf-8-sig"))["EngineAssociation"]
+    override = requested or os.environ.get("UE_ENGINE_ROOT")
     candidates = []
     if override:
         candidates.append(Path(override))
     else:
-        association = json.loads(project.read_text(encoding="utf-8-sig"))["EngineAssociation"]
-        registry_keys = [
-            (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Epic Games\Unreal Engine\Builds", association),
-            (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\EpicGames\\Unreal Engine\\" + association, "InstalledDirectory"),
-        ]
-        for hive, key_name, value_name in registry_keys:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Epic Games\Unreal Engine\Builds") as key:
+                candidates.append(Path(winreg.QueryValueEx(key, association)[0]))
+        except OSError:
+            pass
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
             try:
-                with winreg.OpenKey(hive, key_name) as key:
-                    candidates.append(Path(winreg.QueryValueEx(key, value_name)[0]))
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                    "SOFTWARE\\EpicGames\\Unreal Engine\\" + association,
+                                    0, winreg.KEY_READ | view) as key:
+                    candidates.append(Path(winreg.QueryValueEx(key, "InstalledDirectory")[0]))
             except OSError:
                 continue
+        # Launcher installs are not always registered under HKLM.
+        manifest = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Epic/UnrealEngineLauncher/LauncherInstalled.dat"
+        if manifest.is_file():
+            try:
+                installations = json.loads(manifest.read_text(encoding="utf-8-sig"))
+                for item in installations.get("InstallationList", []):
+                    if item.get("AppName") == "UE_" + association and item.get("InstallLocation"):
+                        candidates.append(Path(item["InstallLocation"]))
+            except (OSError, ValueError):
+                pass
         candidates.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Epic Games" / ("UE_" + association))
     for candidate in candidates:
+        candidate = candidate.expanduser()
         engine = candidate if candidate.name.casefold() == "engine" else candidate / "Engine"
         if (engine / "Build/BatchFiles/RunUAT.bat").is_file():
+            # An old UE_ENGINE_ROOT must not silently select UE 5.4 after migration.
+            version = json.loads((engine / "Build/Build.version").read_text(encoding="utf-8-sig"))
+            actual = str(version["MajorVersion"]) + "." + str(version["MinorVersion"])
+            if re.fullmatch(r"\d+\.\d+", association) and actual != association:
+                raise RuntimeError("Engine version " + actual + " does not match project " + association + ": " + str(engine))
             return engine.resolve()
-    raise RuntimeError("Unreal Engine was not found. Set UE_ENGINE_ROOT to its installation directory.")
+    raise RuntimeError("Unreal Engine was not found. Set android.engine_root or UE_ENGINE_ROOT to its installation directory.")
+
+
+def android_environment(engine, settings, requested_java=None):
+    """Select the engine's SDK/NDK and JDK 21 only for packaging child processes."""
+    environment = os.environ.copy()
+    sdk = Path(settings.get("sdk_root") or environment.get("ANDROID_HOME") or environment.get("ANDROID_SDK_ROOT") or
+               str(Path(environment["LOCALAPPDATA"]) / "Android/Sdk")).expanduser().resolve()
+    sdk_settings = engine / "Config/Android/Android_SDK.json"
+    # Older manifests may contain a trailing comma before the closing brace.
+    versions = json.loads(re.sub(r",\s*([}\]])", r"\1", sdk_settings.read_text(encoding="utf-8-sig")))
+    platform = versions["platforms"]
+    build_tools = versions["build-tools"]
+    ndk = sdk / "ndk" / versions["ndk"]
+    if not (sdk / "platforms" / platform / "android.jar").is_file():
+        raise RuntimeError("Android platform is not installed: " + str(sdk / "platforms" / platform))
+    if not (sdk / "build-tools" / build_tools / "aapt2.exe").is_file():
+        raise RuntimeError("Android build tools are not installed: " + str(sdk / "build-tools" / build_tools))
+    if not (ndk / "source.properties").is_file() or not (ndk / "toolchains/llvm").is_dir():
+        raise RuntimeError("The engine's Android NDK is not installed: " + str(ndk))
+    java_value = requested_java or settings.get("java_root") or environment.get("JAVA_HOME")
+    if not java_value:
+        raise RuntimeError("Set android.java_root to a JDK 21 installation in pack_android.json.")
+    java = Path(java_value).expanduser().resolve()
+    release = java / "release"
+    if not (java / "bin/java.exe").is_file() or not release.is_file():
+        raise RuntimeError("Java was not found: " + str(java))
+    if not re.search(r'^JAVA_VERSION="21(?:\.|\")', release.read_text(encoding="utf-8"), re.MULTILINE):
+        raise RuntimeError("UE 5.8 requires JDK 21: " + str(java))
+    environment["ANDROID_HOME"] = str(sdk)
+    environment["ANDROID_SDK_ROOT"] = str(sdk)
+    for name in ("NDKROOT", "NDK_ROOT", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"):
+        environment[name] = str(ndk)
+    environment["JAVA_HOME"] = str(java)
+    environment["PATH"] = str(java / "bin") + os.pathsep + environment.get("PATH", "")
+    # Clear local editor paths so UAT, UBT and Cook use this process environment.
+    sdk_section = "-ini:Engine:[/Script/AndroidPlatformEditor.AndroidSDKSettings]:"
+    runtime_section = "-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]:"
+    overrides = [sdk_section + name + "=" for name in ("SDKPath", "NDKPath", "JavaPath")]
+    overrides.extend([runtime_section + "SDKAPILevelOverride=" + platform,
+                      runtime_section + "BuildToolsOverride=" + build_tools])
+    print("Android SDK: " + str(sdk) + " / " + platform + " / Build-tools " + build_tools, flush=True)
+    print("NDK: " + str(ndk) + "\nJava: " + str(java), flush=True)
+    return environment, overrides
 
 
 def choose_output(output_root):
@@ -109,12 +176,13 @@ def prepare_cesium_cook_guard(project_root, dry_run):
         source.write_bytes(content.encode(encoding))
 
 
-def run_uat(command, project_root, log_path):
+def run_uat(command, project_root, log_path, environment):
     """Stream the complete UAT output to both the console and a UTF-8 log."""
     with log_path.open("w", encoding="utf-8") as log:
         with subprocess.Popen(
             command,
             cwd=project_root,
+            env=environment,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -128,30 +196,192 @@ def run_uat(command, project_root, log_path):
             return process.wait()
 
 
+def read_android_settings(project_root):
+    """Read project Android settings in platform override order."""
+    settings = {}
+    for relative in ("Config/DefaultEngine.ini", "Config/Android/AndroidEngine.ini"):
+        path = project_root / relative
+        if not path.is_file():
+            continue
+        in_android_section = False
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if line.startswith("["):
+                in_android_section = line == "[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]"
+            elif in_android_section and line and not line.startswith((";", "#")) and "=" in line:
+                key, value = line.split("=", 1)
+                settings[key.strip()] = value.strip().strip('"')
+    return settings
+
+
+def validate_apk(archive, project, configuration, android_settings):
+    """Reject incomplete APKs even when UAT reports success."""
+    suffix = "" if configuration == "Development" else "-Android-" + configuration
+    expected = project.stem + suffix + "-arm64.apk"
+    candidates = list(archive.rglob(expected))
+    if len(candidates) != 1:
+        raise RuntimeError("Expected one archived APK: " + expected)
+    apk = candidates[0]
+    inside_apk = android_settings.get("bPackageDataInsideApk", "False").casefold() == "true"
+    with zipfile.ZipFile(apk) as package:
+        required = {"AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libUnreal.so"}
+        if inside_apk:
+            required.add("assets/main.obb.png")
+        missing = required - set(package.namelist())
+        if missing:
+            raise RuntimeError("APK is missing required content: " + ", ".join(sorted(missing)))
+        damaged = package.testzip()
+        if damaged:
+            raise RuntimeError("APK CRC check failed: " + damaged)
+    if not inside_apk and not any(archive.rglob("*.obb")):
+        raise RuntimeError("Android data is external, but no OBB was archived: " + str(archive))
+    return apk
+
+
+def resolve_adb(project_root, requested):
+    """Prefer JSON configuration, then PATH and the current Android SDK."""
+    if requested:
+        candidate = Path(requested).expanduser()
+        if not candidate.is_absolute():
+            candidate = project_root / candidate
+        if candidate.is_file():
+            return str(candidate.resolve())
+        raise RuntimeError("ADB was not found: " + str(candidate))
+    inherited = shutil.which("adb")
+    if inherited:
+        return inherited
+    sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or
+               str(Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk"))
+    candidate = sdk / "platform-tools/adb.exe"
+    if candidate.is_file():
+        return str(candidate)
+    raise RuntimeError("ADB was not found. Set diagnostics.adb in pack_android.json.")
+
+
+def collect_logs(project_root, project, config, dry_run):
+    """Read Pico logs without installing, restarting, or changing permissions."""
+    settings = config.get("diagnostics", {})
+    adb = resolve_adb(project_root, settings.get("adb", ""))
+    android_settings = read_android_settings(project_root)
+    package = settings.get("package_name", "") or android_settings.get("PackageName") or "com.YourCompany.[PROJECT]"
+    package = package.replace("[PROJECT]", project.stem)
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", package):
+        raise RuntimeError("Cannot determine the Android package name. Set diagnostics.package_name.")
+    output_root = Path(settings.get("output_directory", "Script/Logs")).expanduser()
+    if not output_root.is_absolute():
+        output_root = project_root / output_root
+    output, _ = choose_output(output_root.resolve())
+    serial = settings.get("device_serial", "")
+    print("Package: " + package + "\nADB: " + adb + "\nLogs: " + str(output), flush=True)
+    if dry_run:
+        print("Would read logcat, device/permission information, /sdcard/Das and Saved/Diagnostics logs.")
+        return 0
+    devices = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=30,
+                             encoding="utf-8", errors="replace")
+    if devices.returncode:
+        raise RuntimeError("adb devices failed: " + devices.stderr.strip())
+    connected = [line.split()[0] for line in devices.stdout.splitlines()[1:] if line.endswith("\tdevice")]
+    if serial:
+        if serial not in connected:
+            raise RuntimeError("The configured Pico device is not connected or authorized: " + serial)
+    elif len(connected) == 1:
+        serial = connected[0]
+    else:
+        raise RuntimeError("Connect and authorize one Pico, or set diagnostics.device_serial.")
+    output.mkdir(parents=True, exist_ok=False)
+    base = [adb, "-s", serial]
+    results = []
+
+    def capture(name, arguments):
+        # Keep failed path and permission checks alongside successful reads.
+        command = base + arguments
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=60)
+            content = result.stdout.decode("utf-8", errors="replace")
+            error = result.stderr.decode("utf-8", errors="replace")
+            (output / name).write_text(content + ("\n[stderr]\n" + error if error else ""), encoding="utf-8")
+            results.append({"file": name, "command": command, "exit_code": result.returncode})
+            return content if result.returncode == 0 else ""
+        except subprocess.TimeoutExpired:
+            (output / name).write_text("ADB command timed out after 60 seconds.\n", encoding="utf-8")
+            results.append({"file": name, "command": command, "exit_code": "timeout"})
+            return ""
+
+    logcat = capture("Logcat.txt", ["logcat", "-d", "-v", "threadtime", "-b", "all"])
+    filtered = [line for line in logcat.splitlines()
+                if re.search(r"DasTilesDiag|Cesium|LogHttp|Permission denied|EACCES|FATAL EXCEPTION", line, re.I)]
+    (output / "TilesetFiltered.txt").write_text("\n".join(filtered) + "\n", encoding="utf-8")
+    capture("Device.txt", ["shell", "getprop"])
+    capture("PackagePermissions.txt", ["shell", "dumpsys", "package", package])
+    capture("AppOps.txt", ["shell", "appops", "get", package])
+    capture("DasDirectory.txt", ["shell", "ls", "-la", "/sdcard/Das"])
+    capture("3DTilesConfig.json", ["shell", "cat", "/sdcard/Das/3DTilesConfig.json"])
+    # UE storage modes use different Saved paths; try each without modifying the app.
+    saved_roots = [
+        f"/sdcard/Android/data/{package}/files/UnrealGame/{project.stem}/{project.stem}/Saved",
+        f"/sdcard/UnrealGame/{project.stem}/{project.stem}/Saved",
+        f"/sdcard/UE4Game/{project.stem}/{project.stem}/Saved",
+    ]
+    shared = capture("DiagnosticsShared.log", ["shell", "cat", "/sdcard/Das/Diagnostics/DasTilesetDiagnostics.log"])
+    diagnostic_found = bool(shared.strip())
+    for index, saved in enumerate(saved_roots, 1):
+        content = capture(f"DiagnosticsExternal{index}.log", ["shell", "cat", f"{saved}/Diagnostics/DasTilesetDiagnostics.log"])
+        diagnostic_found = diagnostic_found or bool(content.strip())
+    internal = f"files/UnrealGame/{project.stem}/{project.stem}/Saved/Diagnostics/DasTilesetDiagnostics.log"
+    content = capture("DiagnosticsInternal.log", ["shell", "run-as", package, "cat", internal])
+    diagnostic_found = diagnostic_found or bool(content.strip())
+    result = {"device_serial": serial, "package_name": package, "diagnostic_found": diagnostic_found,
+              "collected": datetime.now().isoformat(timespec="seconds"), "commands": results}
+    (output / "Result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("Pico logs collected: " + str(output), flush=True)
+    if not diagnostic_found:
+        print("No dedicated diagnostics log was readable; failed path checks are recorded in Result.json.")
+    return 0 if logcat else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("configuration", nargs="?", default="shipping", type=str.lower, choices=["debug", "shipping"])
+    parser.add_argument("legacy_configuration", nargs="?", type=str.lower,
+                        choices=["debug", "debuggame", "development", "shipping"])
     parser.add_argument("cook_flavor", nargs="?", default="ASTC", type=str.upper, choices=["ASTC", "ETC2"])
+    parser.add_argument("--configuration", type=str.lower, choices=["development", "shipping", "debuggame"],
+                        help="Override the Android configuration; defaults to JSON or Development")
+    parser.add_argument("--config", type=Path, default=Path(__file__).with_suffix(".json"),
+                        help="Android packaging and Pico diagnostics JSON configuration")
+    parser.add_argument("--engine-root", help="Override the detected engine installation for this project version")
+    parser.add_argument("--java-root", type=Path, help="Override android.java_root with a JDK 21 installation")
+    parser.add_argument("--collect-logs", action="store_true", help="Only collect Pico diagnostics through ADB")
     parser.add_argument("--dry-run", action="store_true", help="Print the command without changing files or packaging")
     args = parser.parse_args()
     project_root = Path(__file__).resolve().parents[2]
     project = project_root / "ChenZhou.uproject"
     if not project.is_file():
         raise RuntimeError("Project was not found: " + str(project))
+    config = json.loads(args.config.read_text(encoding="utf-8-sig"))
+    if args.collect_logs:
+        return collect_logs(project_root, project, config, args.dry_run)
+    configurations = {"debug": "DebugGame", "debuggame": "DebugGame", "development": "Development", "shipping": "Shipping"}
+    requested = args.configuration or args.legacy_configuration or config.get("android", {}).get("configuration", "Development")
+    if not isinstance(requested, str) or requested.casefold() not in configurations:
+        raise RuntimeError("android.configuration must be Development, Shipping, or DebugGame.")
+    configuration = configurations[requested.casefold()]
     # Cook every business map and its dependencies instead of vendor samples.
     content_root = project_root / "Content"
     map_files = sorted((content_root / "MAP").rglob("*.umap"), key=lambda path: path.as_posix().casefold())
     maps = ["/Game/" + path.relative_to(content_root).with_suffix("").as_posix() for path in map_files]
     if not maps:
         raise RuntimeError("No business maps were found under Content/MAP. Restore the complete project content before packaging.")
-    engine = find_engine(project)
+    android = config.get("android", {})
+    engine = find_engine(project, args.engine_root or android.get("engine_root"))
+    environment, overrides = android_environment(engine, android, args.java_root)
     editor = engine / "Binaries/Win64/UnrealEditor-Cmd.exe"
     if not editor.is_file():
         raise RuntimeError("Command-line editor was not found: " + str(editor))
     output_root = project_root / "Pack"
     output, version = choose_output(output_root)
     log_path = output_root / (output.name + "-BuildCookRun.log")
-    configuration = "Shipping" if args.configuration == "shipping" else "DebugGame"
+    # Isolate Cook caches while retaining the project's Android-only redirects.
+    cook_user = Path("Saved/PackagingLogs/Android") / output.name / "CookUser"
     command = [
         str(engine / "Build/BatchFiles/RunUAT.bat"),
         "-ScriptsForProject=" + str(project),
@@ -161,13 +391,16 @@ def main():
         "-build", "-cook", "-map=" + "+".join(maps), "-CookCultures=en", "-unversionedcookedcontent", "-pak", "-compressed",
         "-manifests", "-stage", "-package", "-clientconfig=" + configuration, "-unrealexe=" + str(editor),
         "-target=" + project.stem, "-cookflavor=" + args.cook_flavor,
-        "-AdditionalCookerOptions=-CustomConfig=AndroidCook",
+        "-AdditionalCookerOptions=-CustomConfig=AndroidCook -UserDir=" + cook_user.as_posix(),
         "-skipcookingeditorcontent", "-archive", "-archivedirectory=" + str(output),
-        "-iostore", "-nodebuginfo", "-nocompileuat",
+        "-iostore", "-nocompileuat",
         "-createreleaseversionroot=" + str(output_root / "Releases"), "-createreleaseversion=" + version,
     ]
+    if configuration == "Shipping":
+        command.append("-nodebuginfo")
     if (engine / "Build/InstalledBuild.txt").is_file():
         command.append("-installed")
+    command.extend(overrides)
     print("Project: " + str(project), flush=True)
     print("Engine: " + str(engine), flush=True)
     print("Configuration: " + configuration + " / Android " + args.cook_flavor, flush=True)
@@ -181,13 +414,26 @@ def main():
     if args.dry_run:
         return 0
     output.mkdir(parents=True, exist_ok=False)
-    result = run_uat(command, project_root, log_path)
+    (project_root / cook_user).mkdir(parents=True, exist_ok=True)
+    result = run_uat(command, project_root, log_path, environment)
+    content = log_path.read_text(encoding="utf-8", errors="replace")
     # Only a confirmed Cook failure permits one retry that skips the build.
-    if result and COOK_FAILURE.search(log_path.read_text(encoding="utf-8")):
+    if result and COOK_FAILURE.search(content):
         retry_log = output_root / (output.name + "-CookRetry.log")
         print("Cook failed; retrying once with -skipbuild. Log: " + str(retry_log), flush=True)
-        result = run_uat(command + ["-skipbuild"], project_root, retry_log)
-    print("Packaging succeeded: " + str(output) if result == 0 else "Packaging failed (%s). See %s" % (result, output_root), flush=True)
+        result = run_uat(command + ["-skipbuild"], project_root, retry_log, environment)
+        log_path = retry_log
+        content = log_path.read_text(encoding="utf-8", errors="replace")
+    # Niagara can report shader errors as warnings while UAT returns zero.
+    shader_error = NIAGARA_COMPILE_FAILURE.search(content)
+    if result == 0 and shader_error:
+        print("Niagara shader compilation failed: " + shader_error.group(0), file=sys.stderr, flush=True)
+        result = 7
+    if result == 0:
+        apk = validate_apk(output, project, configuration, read_android_settings(project_root))
+        print("Packaging succeeded: " + str(apk), flush=True)
+    else:
+        print("Packaging failed (%s). See %s" % (result, log_path), flush=True)
     return result
 
 
@@ -197,6 +443,6 @@ if __name__ == "__main__":
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         sys.exit(main())
-    except (OSError, ValueError, KeyError, RuntimeError) as error:
+    except (OSError, ValueError, KeyError, RuntimeError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
         print("Error: " + str(error), file=sys.stderr)
         sys.exit(1)

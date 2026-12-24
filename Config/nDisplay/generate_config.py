@@ -1,8 +1,9 @@
-"""Generate the four-surface UE 5.4 nDisplay configuration from settings.json."""
+"""Generate the four-surface UE 5.8 nDisplay configuration from settings.json."""
 
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -50,7 +51,7 @@ def validate_settings(settings):
     if not isinstance(settings.get("description"), str):
         raise ValueError("description: expected a string")
     if not isinstance(settings.get("engine_dir"), str):
-        raise ValueError("engine_dir: expected a string (empty uses the UE 5.4 registry entry)")
+        raise ValueError("engine_dir: expected a string (empty follows the project's EngineAssociation)")
     if type(settings.get("follow_player_camera")) is not bool:
         raise ValueError("follow_player_camera: expected true or false")
     if not isinstance(settings.get("host"), str) or not settings["host"].strip():
@@ -185,26 +186,51 @@ def build_config(settings):
 
 
 def find_engine(settings):
-    """An explicit engine path wins; otherwise use the UE 5.4 installation entry."""
+    """Follow the project association unless an explicit engine path is supplied."""
     engine_path = settings["engine_dir"].strip()
-    if not engine_path:
+    candidates = []
+    if engine_path:
+        candidates.append(Path(engine_path))
+    else:
+        project = require_object(json.loads(PROJECT_PATH.read_text(encoding="utf-8-sig")), "project")
+        association = project.get("EngineAssociation")
+        if not isinstance(association, str) or not association.strip():
+            raise ValueError("project.EngineAssociation: expected a nonempty string; or set engine_dir")
         import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\EpicGames\Unreal Engine\5.4") as key:
-                engine_path = winreg.QueryValueEx(key, "InstalledDirectory")[0]
-        except OSError as error:
-            raise ValueError("engine_dir: UE 5.4 was not found in the registry; enter its installation path") from error
-    engine = Path(engine_path).expanduser()
-    if not engine.is_absolute():
-        engine = SCRIPT_DIR / engine
-    editor = engine.resolve() / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe"
-    if not editor.is_file():
-        raise ValueError(f"engine_dir: UnrealEditor.exe was not found at {editor}")
-    return editor
+        registry_keys = [
+            (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Epic Games\Unreal Engine\Builds", association),
+            (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\EpicGames\\Unreal Engine\\" + association, "InstalledDirectory"),
+        ]
+        for hive, key_name, value_name in registry_keys:
+            try:
+                with winreg.OpenKey(hive, key_name) as key:
+                    candidates.append(Path(winreg.QueryValueEx(key, value_name)[0]))
+            except OSError:
+                continue
+
+        # Launcher installations may have no version-specific registry entry.
+        manifest_path = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Epic/UnrealEngineLauncher/LauncherInstalled.dat"
+        if manifest_path.is_file():
+            manifest = require_object(json.loads(manifest_path.read_text(encoding="utf-8-sig")), "Launcher manifest")
+            for installation in manifest.get("InstallationList", []):
+                if installation.get("AppName") == "UE_" + association:
+                    candidates.append(Path(installation["InstallLocation"]))
+
+    for candidate in candidates:
+        candidate = candidate.expanduser()
+        if not candidate.is_absolute():
+            candidate = SCRIPT_DIR / candidate
+        engine = candidate if candidate.name.casefold() == "engine" else candidate / "Engine"
+        editor = engine.resolve() / "Binaries/Win64/UnrealEditor.exe"
+        if editor.is_file():
+            return editor
+    if engine_path:
+        raise ValueError(f"engine_dir: UnrealEditor.exe was not found under {engine_path}")
+    raise ValueError(f"engine_dir: UE {association} was not found in the registry or Launcher manifest; enter its installation path")
 
 
 def build_launch_command(editor, config, config_path):
-    """Use the same engine, input and borderless overrides as UE 5.4 Switchboard."""
+    """Use the project engine with nDisplay input and borderless overrides."""
     window = config["nDisplay"]["cluster"]["nodes"]["node_0"]["window"]
     return [
         str(editor), str(PROJECT_PATH), "-game", "-dc_cluster", "-dc_dev_mono",
@@ -222,6 +248,7 @@ def build_launch_command(editor, config, config_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launch", action="store_true", help="generate the configuration and launch the game")
+    parser.add_argument("--dry-run", action="store_true", help="check settings and show planned actions without writing or launching")
     arguments = parser.parse_args()
     try:
         settings_path = SCRIPT_DIR / "settings.json"
@@ -235,6 +262,12 @@ def main():
                 raise ValueError(f"project: file does not exist: {PROJECT_PATH}")
             command = build_launch_command(find_engine(settings), config, config_path)
         content = json.dumps(config, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        # Preview both generation and launch without changing files or starting UE.
+        if arguments.dry_run:
+            print(f"Would generate: {config_path}")
+            if command:
+                print(f"Would launch: {subprocess.list2cmdline(command)}")
+            return 0
         config_path.write_text(content, encoding="utf-8")
         print(f"Generated: {config_path}")
         if command:

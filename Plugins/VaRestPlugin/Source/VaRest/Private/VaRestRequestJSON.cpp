@@ -8,6 +8,7 @@
 #include "VaRestLibrary.h"
 #include "VaRestSettings.h"
 
+#include "Containers/StringView.h"
 #include "Engine/Engine.h"
 #include "Engine/LatentActionManager.h"
 #include "Engine/World.h"
@@ -344,7 +345,8 @@ void UVaRestRequestJSON::ProcessRequest()
 		// Loop through all the values and prepare additional url part
 		for (auto RequestIt = RequestJsonObj->GetRootObject()->Values.CreateIterator(); RequestIt; ++RequestIt)
 		{
-			FString Key = RequestIt.Key();
+			const auto& FieldKey = RequestIt.Key();
+			const FString Key(FStringView(*FieldKey, FieldKey.Len()));
 			FString Value = RequestIt.Value().Get()->AsString();
 
 			if (!Key.IsEmpty() && !Value.IsEmpty())
@@ -394,7 +396,8 @@ void UVaRestRequestJSON::ProcessRequest()
 			// Loop through all the values and prepare additional url part
 			for (auto RequestIt = RequestJsonObj->GetRootObject()->Values.CreateIterator(); RequestIt; ++RequestIt)
 			{
-				FString Key = RequestIt.Key();
+				const auto& FieldKey = RequestIt.Key();
+				const FString Key(FStringView(*FieldKey, FieldKey.Len()));
 				FString Value = RequestIt.Value().Get()->AsString();
 
 				if (!Key.IsEmpty() && !Value.IsEmpty())

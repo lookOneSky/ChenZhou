@@ -44,7 +44,7 @@
 
 
 //~~~ CreateStaticMeshAssetFromDynamicMesh ~~~
-#include "GeometryFramework/Public/Components/DynamicMeshComponent.h"
+#include "Components/DynamicMeshComponent.h"
 
 //Runtime
 //Engine\Plugins\Runtime\MeshModelingToolset\Source\ModelingComponents\Public\ModelingObjectsCreationAPI.h
@@ -548,9 +548,8 @@ void UVictoryBPFunctionLibrary::WidgetGetChildrenOfClass(UWidget* ParentWidget, 
 		// While still work left to do
 		while (WidgetsToCheck.Num() > 0)
 		{
-			// Get the next widgets off the queue
-			const bool bAllowShrinking = false;
-			UWidget* PossibleParent = WidgetsToCheck.Pop(bAllowShrinking);
+			// Keep the queue allocation while walking the widget tree.
+			UWidget* PossibleParent = WidgetsToCheck.Pop(EAllowShrinking::No);
 
 			// Add it to the 'checked' set, should not already be there!
 			if (!CheckedWidgets.Contains(PossibleParent))

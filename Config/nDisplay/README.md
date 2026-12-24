@@ -1,6 +1,6 @@
 # 四面 nDisplay 输出
 
-UE 5.4，单台电脑、单个 nDisplay 节点、四个独立视口：正面、地面、左侧、右侧。使用共同视点和 Simple 投影，按四面真实几何计算透视。
+UE 5.8，单台电脑、单个 nDisplay 节点、四个独立视口：正面、地面、左侧、右侧。使用共同视点和 Simple 投影，按四面真实几何计算透视。
 
 ## 调整尺寸
 
@@ -59,7 +59,9 @@ UE 5.4，单台电脑、单个 nDisplay 节点、四个独立视口：正面、�
 2. 双击 `Launch.bat`，它会先生成配置，再以独立游戏进程启动本项目的四面输出。按 Esc 退出。
 3. 启动沿用项目默认地图和游戏逻辑；若默认地图为菜单，先在游戏中进入场景，再检查四面的视野。
 
-脚本优先通过 Windows 注册表定位 UE 5.4。自定义安装位置可在 `engine_dir` 填写引擎根目录；运行生成器还需 Python 3，入口会尝试注册表中的引擎自带 Python、`py -3` 或 `python`。启动脚本不执行项目编译。
+脚本跟随 `ChenZhou.uproject` 的 `EngineAssociation`，先查 Windows 注册表，再查 Epic Launcher 的安装清单；本项目使用 UE 5.8。自定义安装位置可在 `engine_dir` 填写引擎根目录，该值优先于项目关联。运行生成器还需 Python 3，入口会尝试 `python` 或 `py -3`。启动脚本不执行项目编译。
+
+运行 `Generate.bat --launch --dry-run` 可检查配置及引擎路径并预览启动命令，不会写入配置或启动 UE。
 
 另一种启动方式是在 Switchboard 中添加 nDisplay 设备，选择 `FourSurface.ndisplay`，启动本机 SwitchboardListener 后连接并启动 `node_0`。配置中的 `127.0.0.1` 适用于这套全本机方案。
 
@@ -71,4 +73,4 @@ UE 5.4，单台电脑、单个 nDisplay 节点、四个独立视口：正面、�
 
 验证时先放置一条横跨正面与侧面的网格或直线，确认交界连续；再检查地面与三面墙的交界、左右方向和观众视点。若使用投影机，投影的几何校正、融合和颜色匹配仍需按现场设备校准。配置通过静态验证并不代表已在真实四屏设备上完成校准。
 
-参考：[UE 5.4 nDisplay 配置编辑器](https://dev.epicgames.com/documentation/en-us/unreal-engine/ndisplay-3d-config-editor-in-unreal-engine?application_version=5.4)、[启动流程](https://dev.epicgames.com/documentation/en-us/unreal-engine/ndisplay-quick-start-for-unreal-engine?application_version=5.4)。
+参考：[UE nDisplay 配置编辑器](https://dev.epicgames.com/documentation/en-us/unreal-engine/ndisplay-3d-config-editor-in-unreal-engine)、[启动流程](https://dev.epicgames.com/documentation/en-us/unreal-engine/ndisplay-quick-start-for-unreal-engine)。

@@ -46,6 +46,7 @@ public class VictoryBPLibrary : ModuleRules
 				"MeshDescription",
 				
 				//CreateStaticMeshAssetFromDynamicMesh
+				"GeometryCore", // FDynamicMesh3 is implemented in this module.
 				"GeometryFramework",
 				"ModelingComponents",
 			}

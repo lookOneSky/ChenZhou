@@ -4,8 +4,17 @@
 
 #include "VaRestJsonObject.h"
 
+#include "Containers/StringView.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Misc/EngineVersionComparison.h"
+
+// Reuse parser stack capacity with the array API provided by each engine version.
+#if UE_VERSION_OLDER_THAN(5, 4, 0)
+static constexpr bool JsonStackNoShrink = false;
+#else
+static constexpr EAllowShrinking JsonStackNoShrink = EAllowShrinking::No;
+#endif
 
 uint32 FUtf8Helper::CodepointFromUtf8(const ANSICHAR*& SourceString, const uint32 SourceLengthRemaining)
 {
@@ -278,7 +287,7 @@ void FJSONState::PopToken(int32 Num)
 	{
 		if (Tokens.Num() >= Num)
 		{
-			Tokens.RemoveAt(Tokens.Num() - Num, Num, false);
+			Tokens.RemoveAt(Tokens.Num() - Num, Num, JsonStackNoShrink);
 		}
 		else
 		{
@@ -293,7 +302,7 @@ void FJSONState::PopObject()
 {
 	if (Objects.Num() > 0)
 	{
-		const auto Object = Objects.Pop(false);
+		const auto Object = Objects.Pop(JsonStackNoShrink);
 		if (Object->Type == EJson::Object)
 		{
 			return;
@@ -307,7 +316,7 @@ void FJSONState::PopArray()
 {
 	if (Objects.Num() > 0)
 	{
-		const auto Object = Objects.Pop(false);
+		const auto Object = Objects.Pop(JsonStackNoShrink);
 		if (Object->Type == EJson::Array)
 		{
 			return;
@@ -331,7 +340,7 @@ void FJSONState::PopValue(bool bCheckType)
 		}
 		else
 		{
-			Objects.Pop(false);
+			Objects.Pop(JsonStackNoShrink);
 			if (Objects.Num() > 0)
 			{
 				switch (Value->Type)
@@ -1069,7 +1078,7 @@ void FJSONWriter::Write(TSharedPtr<FJsonValue> JsonValue, FArchive* Writer, bool
 			const TCHAR* BufferPtr = *ChildJsonPair.Key;
 			for (int i = 0; i < ChildJsonPair.Key.Len(); ++i)
 			{
-				Str = FString(1, &ChildJsonPair.Key[i]);
+				Str = FString(FStringView(BufferPtr + i, 1));
 				UVaRestJsonObject::WriteStringToArchive(Ar, *Str, Str.Len());
 			}
 

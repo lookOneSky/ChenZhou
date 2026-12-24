@@ -8,11 +8,9 @@ public class ChenZhouEditorTarget : TargetRules
 	public ChenZhouEditorTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Editor;
-		DefaultBuildSettings = BuildSettingsVersion.V2;
-		// 与 UE 5.4 编辑器共享构建产物时保持一致。
-		WindowsPlatform.bStrictConformanceMode = true;
-		// 从源码构建 DLSS 时，其 UE 5.4 渲染器头文件要求 C++20。
-		CppStandard = CppStandardVersion.Cpp20;
+		// 与参考工程使用相同的 UE 5.8 构建设置。
+		DefaultBuildSettings = BuildSettingsVersion.V7;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 
 		ExtraModuleNames.AddRange( new string[] { "ChenZhou" } );
 	}

@@ -8,9 +8,9 @@ public class ChenZhouTarget : TargetRules
 	public ChenZhouTarget(TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Game;
-		DefaultBuildSettings = BuildSettingsVersion.V2;
-		// 与 UE 5.4 游戏目标共享构建产物时保持一致。
-		WindowsPlatform.bStrictConformanceMode = true;
+		// 与参考工程使用相同的 UE 5.8 构建设置。
+		DefaultBuildSettings = BuildSettingsVersion.V7;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
 
 		ExtraModuleNames.AddRange( new string[] { "ChenZhou" } );
 	}

@@ -6,6 +6,7 @@
 #include "VaRestJsonParser.h"
 #include "VaRestJsonValue.h"
 
+#include "Containers/StringView.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -133,7 +134,12 @@ FString UVaRestJsonObject::GetFieldTypeString(const FString& FieldName) const
 TArray<FString> UVaRestJsonObject::GetFieldNames() const
 {
 	TArray<FString> Result;
-	JsonObj->Values.GetKeys(Result);
+	Result.Reserve(JsonObj->Values.Num());
+	for (const auto& Field : JsonObj->Values)
+	{
+		// Copy both FString and shared JSON keys into the Blueprint return type.
+		Result.Emplace(FStringView(*Field.Key, Field.Key.Len()));
+	}
 
 	return Result;
 }
