@@ -23,7 +23,7 @@ Unreal Engine 5.8 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 ## 四面显示输出
 
-单机正面、地面、左侧、右侧的 nDisplay 配置位于 [Config/nDisplay](Config/nDisplay/README.md)。在 `settings.json` 中设置正面宽高、地面纵深及两侧宽度，运行 `Generate.bat` 更新配置，或运行 `Launch.bat` 生成并启动四面输出。项目已启用 nDisplay 和编辑器中的 Switchboard。
+单机正面、地面、左侧、右侧的 nDisplay 脚本位于 [Script/ndisplay](Script/ndisplay/README.md)，生成配置保存在 `Config/nDisplay/FourSurface.ndisplay`。在脚本目录的 `settings.json` 中设置正面宽高、地面纵深及两侧宽度，运行 `Generate.bat` 更新配置，或运行 `Launch.bat` 生成并启动四面输出。项目已启用 nDisplay 和编辑器中的 Switchboard。
 
 ## Android 打包
 

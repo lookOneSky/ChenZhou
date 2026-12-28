@@ -255,7 +255,7 @@ def main():
         settings = json.loads(settings_path.read_text(encoding="utf-8-sig"))
         validate_settings(settings)
         config = build_config(settings)
-        config_path = SCRIPT_DIR / "FourSurface.ndisplay"
+        config_path = PROJECT_PATH.parent / "Config/nDisplay/FourSurface.ndisplay"
         command = None
         if arguments.launch:
             if not PROJECT_PATH.is_file():

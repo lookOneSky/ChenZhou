@@ -419,7 +419,10 @@ def main():
     editor = engine / "Binaries/Win64/UnrealEditor-Cmd.exe"
     if not editor.is_file():
         raise RuntimeError("Command-line editor was not found: " + str(editor))
-    output_root = project_root / "Pack"
+    output_root = Path(android.get("output_directory", "Pack")).expanduser()
+    if not output_root.is_absolute():
+        output_root = project_root / output_root
+    output_root = output_root.resolve()
     output, version = choose_output(output_root)
     log_path = output_root / (output.name + "-BuildCookRun.log")
     # Isolate Cook caches while retaining the project's Android-only redirects.

@@ -1,0 +1,16 @@
+{
+  "android": {
+    "configuration": "Development",
+    "output_directory": "D:/UEPack/郴州水利VR",
+    "engine_root": "",
+    "sdk_root": "",
+    "geos_root": "S:/CodeAll/GuangZhouGAJ/Plugins/DasApplication/Source/ThirdParty/geos",
+    "java_root": "F:/Soft/android-studio-2025.1.3.7/jbr"
+  },
+  "diagnostics": {
+    "adb": "",
+    "device_serial": "",
+    "package_name": "",
+    "output_directory": "Script/Logs"
+  }
+}

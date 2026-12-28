@@ -2,6 +2,8 @@
 
 UE 5.8，单台电脑、单个 nDisplay 节点、四个独立视口：正面、地面、左侧、右侧。使用共同视点和 Simple 投影，按四面真实几何计算透视。
 
+脚本、`settings.json` 和本说明位于 `Script/ndisplay`；生成配置保存在项目根目录下的 `Config/nDisplay/FourSurface.ndisplay`。
+
 ## 调整尺寸
 
 编辑本目录的 `settings.json`，物理尺寸单位都是 **厘米**。下表是示例尺寸，使用时填写现场测量值。
@@ -55,7 +57,7 @@ UE 5.8，单台电脑、单个 nDisplay 节点、四个独立视口：正面、�
 
 ## 生成和启动
 
-1. 修改并保存 `settings.json`，双击 `Generate.bat`，生成或更新 `FourSurface.ndisplay`。直接编辑生成文件的改动会被下次生成覆盖。
+1. 修改并保存本目录的 `settings.json`，双击 `Generate.bat`，生成或更新 `../../Config/nDisplay/FourSurface.ndisplay`。直接编辑生成文件的改动会被下次生成覆盖。
 2. 双击 `Launch.bat`，它会先生成配置，再以独立游戏进程启动本项目的四面输出。按 Esc 退出。
 3. 启动沿用项目默认地图和游戏逻辑；若默认地图为菜单，先在游戏中进入场景，再检查四面的视野。
 
@@ -63,11 +65,11 @@ UE 5.8，单台电脑、单个 nDisplay 节点、四个独立视口：正面、�
 
 运行 `Generate.bat --launch --dry-run` 可检查配置及引擎路径并预览启动命令，不会写入配置或启动 UE。
 
-另一种启动方式是在 Switchboard 中添加 nDisplay 设备，选择 `FourSurface.ndisplay`，启动本机 SwitchboardListener 后连接并启动 `node_0`。配置中的 `127.0.0.1` 适用于这套全本机方案。
+另一种启动方式是在 Switchboard 中添加 nDisplay 设备，选择项目根目录下的 `Config/nDisplay/FourSurface.ndisplay`，启动本机 SwitchboardListener 后连接并启动 `node_0`。配置中的 `127.0.0.1` 适用于这套全本机方案。
 
 ## 在 UE 内预览和校准
 
-可在内容浏览器中手动导入 `FourSurface.ndisplay`，保存为 `/Game/nDisplay/NDC_FourSurface`，打开 nDisplay 3D Config Editor 查看 `scr_front`、`scr_floor`、`scr_left`、`scr_right` 与四个 `vp_*` 的映射。把该配置拖入关卡后可预览显示结构。此方案直接提供文本配置，不需要修改事件图表。
+可在内容浏览器中手动导入项目根目录下的 `Config/nDisplay/FourSurface.ndisplay`，保存为 `/Game/nDisplay/NDC_FourSurface`，打开 nDisplay 3D Config Editor 查看 `scr_front`、`scr_floor`、`scr_left`、`scr_right` 与四个 `vp_*` 的映射。把该配置拖入关卡后可预览显示结构。此方案直接提供文本配置，不需要修改事件图表。
 
 以 `settings.json` 为尺寸来源时，每次重新生成后，UE 内已导入的资产也需手动重新导入；`Launch.bat` 始终读取文本文件。若改为在 UE 中编辑资产，可通过 Switchboard 启动该资产。
 
