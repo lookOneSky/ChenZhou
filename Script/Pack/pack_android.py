@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -13,14 +14,19 @@ import winreg
 import zipfile
 
 
-COOK_FAILURE = re.compile(
-    r"Error_UnknownCookFailure|Cook(?:ing)?(?: commandlet)? failed|"
-    r"CookResults:\s*(?:Error|Failed)|LogCook:\s*Error|ExitCode\s*=\s*25\b",
-    re.IGNORECASE,
+COOK_FAILURE_EXIT_CODE = 25
+BLUEPRINT_COMPILE_FAILURE = re.compile(
+    r"^LogBlueprint:[ \t]*Error:[^\r\n]*\[Compiler\][^\r\n]*",
+    re.IGNORECASE | re.MULTILINE,
 )
 NIAGARA_COMPILE_FAILURE = re.compile(
     r"^LogNiagara:\s*(?:Warning|Error):[^\r\n]*\berror(?:\s+[A-Za-z]+\d+)?:",
     re.IGNORECASE | re.MULTILINE,
+)
+BUILD_FAILURE_DETAIL = re.compile(
+    r"\bfatal error\b|\berror(?:\s+[A-Za-z]+\d+)?\s*:|^FAILED:|"
+    r"^Execution failed for task|\b[A-Za-z]*Exception:|^A conflicting instance of ",
+    re.IGNORECASE,
 )
 
 
@@ -28,15 +34,25 @@ def find_engine(project, requested=None):
     """Use an explicit local override before the project's engine association."""
     association = json.loads(project.read_text(encoding="utf-8-sig"))["EngineAssociation"]
     override = requested or os.environ.get("UE_ENGINE_ROOT")
-    candidates = []
-    if override:
-        candidates.append(Path(override))
-    else:
+    registered = None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Epic Games\Unreal Engine\Builds") as key:
+            registered = Path(winreg.QueryValueEx(key, association)[0])
+    except OSError:
+        pass
+
+    expected = association if re.fullmatch(r"\d+\.\d+", association) else None
+    if override and expected is None and registered is not None:
+        # Source-built engines are registered by GUID, so the version is in the registered build.
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Epic Games\Unreal Engine\Builds") as key:
-                candidates.append(Path(winreg.QueryValueEx(key, association)[0]))
-        except OSError:
+            expected = read_engine_version(engine_directory(registered) / "Build/Build.version")
+        except (OSError, ValueError, KeyError):
             pass
+
+    candidates = [Path(override)] if override else []
+    if not override:
+        if registered is not None:
+            candidates.append(registered)
         for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
             try:
                 with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
@@ -57,21 +73,30 @@ def find_engine(project, requested=None):
                 pass
         candidates.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Epic Games" / ("UE_" + association))
     for candidate in candidates:
-        candidate = candidate.expanduser()
-        engine = candidate if candidate.name.casefold() == "engine" else candidate / "Engine"
+        engine = engine_directory(candidate)
         if (engine / "Build/BatchFiles/RunUAT.bat").is_file():
-            # An old UE_ENGINE_ROOT must not silently select UE 5.4 after migration.
-            version = json.loads((engine / "Build/Build.version").read_text(encoding="utf-8-sig"))
-            actual = str(version["MajorVersion"]) + "." + str(version["MinorVersion"])
-            if re.fullmatch(r"\d+\.\d+", association) and actual != association:
-                raise RuntimeError("Engine version " + actual + " does not match project " + association + ": " + str(engine))
+            actual = read_engine_version(engine / "Build/Build.version")
+            if expected is not None and actual != expected:
+                raise RuntimeError("Engine version " + actual + " does not match project " + expected + ": " + str(engine))
             return engine.resolve()
     raise RuntimeError("Unreal Engine was not found. Set android.engine_root or UE_ENGINE_ROOT to its installation directory.")
+
+
+def engine_directory(installation):
+    installation = installation.expanduser()
+    return installation if installation.name.casefold() == "engine" else installation / "Engine"
+
+
+def read_engine_version(build):
+    version = json.loads(build.read_text(encoding="utf-8-sig"))
+    return f"{version['MajorVersion']}.{version['MinorVersion']}"
 
 
 def android_environment(engine, settings, requested_java=None):
     """Select the engine's SDK/NDK and JDK 21 only for packaging child processes."""
     environment = os.environ.copy()
+    # UAT's per-target UbtArgs are too late for UBT's process-wide mutex option.
+    environment["UBT_EXTRA_ARGS"] = (environment.get("UBT_EXTRA_ARGS", "") + " -WaitMutex").strip()
     # Zen uses bracketed IPv6 URLs; keep all loopback requests off inherited proxies.
     proxy_bypass = environment.get("no_proxy") or environment.get("NO_PROXY", "")
     proxy_bypass = ",".join(filter(None, [proxy_bypass, "localhost", "127.0.0.1", "::1", "[::1]"]))
@@ -118,14 +143,16 @@ def android_environment(engine, settings, requested_java=None):
 
 
 def choose_output(output_root):
-    """Keep earlier packages and logs when invoked more than once per minute."""
+    """Reserve a distinct name for packages, logs and release baselines."""
     version = datetime.now().strftime("%Y%m%d%H%M")
     output = output_root / version
     index = 1
-    while output.exists() or (output_root / (output.name + "-BuildCookRun.log")).exists():
+    while (output.exists() or (output_root / (output.name + "-BuildCookRun.log")).exists()
+           or (output_root / (output.name + "-CookRetry.log")).exists()
+           or (output_root / "Releases" / output.name).exists()):
         output = output_root / (version + "_%02d" % index)
         index += 1
-    return output, version
+    return output, output.name
 
 
 def ensure_local_plugins(project_root, engine, dry_run):
@@ -179,6 +206,59 @@ def ensure_android_geos(project_root, settings, dry_run):
         if not dry_run:
             (destination / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / relative, destination / relative)
+
+
+def ensure_android_cesium(project_root, settings, dry_run):
+    """Restore the complete ARM64 library set only from a matching local plugin."""
+    plugin = project_root / "Plugins/cesium-unreal"
+    library_relative = Path("Source/ThirdParty/lib/Android-aarch64-Release")
+    destination = plugin / library_relative
+    required = ("libCesium3DTilesSelection.a", "libCesiumAsync.a", "libDasCesium.a", "libasync++.a")
+    requested = settings.get("cesium_root")
+    if not requested:
+        if all((destination / name).is_file() for name in required):
+            return False
+        raise RuntimeError("Cesium Android libraries are missing. Set android.cesium_root to a matching Cesium plugin directory.")
+    source = Path(requested).expanduser()
+    if not source.is_absolute():
+        source = project_root / source
+    source = source.resolve()
+    versions = [json.loads((root / "CesiumForUnreal.uplugin").read_text(encoding="utf-8-sig"))["VersionName"]
+                for root in (plugin, source)]
+    if versions[0] != versions[1]:
+        raise RuntimeError("Cesium version mismatch: project " + versions[0] + ", source " + versions[1])
+    # Custom Cesium builds can share a version number but expose different native APIs.
+    headers = [root / "Source/ThirdParty/include" for root in (plugin, source)]
+    files = [{path.relative_to(root) for path in root.rglob("*") if path.is_file()} for root in headers]
+    if not files[0] or files[0] != files[1]:
+        raise RuntimeError("Cesium SDK headers do not match the configured source: " + str(source))
+    for relative in sorted(files[0]):
+        if not filecmp.cmp(headers[0] / relative, headers[1] / relative, shallow=False):
+            raise RuntimeError("Cesium SDK header differs from configured source: " + str(relative))
+    source_libraries = source / library_relative
+    libraries = sorted(source_libraries.glob("lib*.a"))
+    if not set(required).issubset({path.name for path in libraries}):
+        raise RuntimeError("Cesium ARM64 SDK is incomplete: " + str(source_libraries))
+    missing = []
+    # Validate the whole set before changing the project; never overwrite local libraries.
+    for library in libraries:
+        with library.open("rb") as stream:
+            if stream.read(8) != b"!<arch>\n":
+                raise RuntimeError("Invalid Cesium static archive: " + str(library))
+        target = destination / library.name
+        if target.exists():
+            if not filecmp.cmp(library, target, shallow=False):
+                raise RuntimeError("Cesium Android library differs from configured SDK: " + str(target))
+        else:
+            missing.append(library)
+    if missing:
+        print(("Would copy Cesium " if dry_run else "Copying Cesium ") + versions[0] + " Android libraries (%s): " % len(missing) +
+              str(source_libraries) + " -> " + str(destination), flush=True)
+        if not dry_run:
+            destination.mkdir(parents=True, exist_ok=True)
+            for library in missing:
+                shutil.copy2(library, destination / library.name)
+    return bool(missing)
 
 
 def prepare_cesium_cook_guard(project_root, dry_run):
@@ -236,6 +316,24 @@ def run_uat(command, project_root, log_path, environment):
                 log.write(line)
                 log.flush()
             return process.wait()
+
+
+def failure_summary(content):
+    """Show the first concrete error from the last UAT phase that started."""
+    summary = None
+    for line in content.splitlines():
+        if line.startswith("********** ") and line.endswith(" COMMAND STARTED **********"):
+            summary = None
+        elif summary is None and BUILD_FAILURE_DETAIL.search(line):
+            summary = line.strip()[:2000]
+    return summary or "No detailed error was found; inspect the complete UAT log."
+
+
+def blueprint_compile_error(content):
+    errors = BLUEPRINT_COMPILE_FAILURE.findall(content)
+    # A missing function explains the stale pin errors emitted before it.
+    return next((error for error in errors if "could not find a function named" in error.casefold()),
+                errors[0] if errors else None)
 
 
 def read_android_settings(project_root):
@@ -394,6 +492,7 @@ def main():
     parser.add_argument("--java-root", type=Path, help="Override android.java_root with a JDK 21 installation")
     parser.add_argument("--collect-logs", action="store_true", help="Only collect Pico diagnostics through ADB")
     parser.add_argument("--dry-run", action="store_true", help="Print the command without changing files or packaging")
+    parser.add_argument("--nopause", "-nopause", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     project_root = Path(__file__).resolve().parents[2]
     project = project_root / "ChenZhou.uproject"
@@ -429,10 +528,13 @@ def main():
     cook_user = Path("Saved/PackagingLogs/Android") / output.name / "CookUser"
     command = [
         str(engine / "Build/BatchFiles/RunUAT.bat"),
+        "-WaitForUATMutex",
         "-ScriptsForProject=" + str(project),
         "Turnkey", "-command=VerifySdk", "-platform=Android", "-UpdateIfNeeded", "-project=" + str(project),
         "BuildCookRun", "-project=" + str(project),
         "-noP4", "-nocompile", "-utf8output", "-platform=Android",
+        # Reevaluate native SDK libraries even after an interrupted dependency restore.
+        "-UbtArgs=-NoUBTMakefiles",
         "-build", "-cook", "-map=" + "+".join(maps), "-CookCultures=en", "-unversionedcookedcontent", "-pak", "-compressed",
         "-manifests", "-stage", "-package", "-clientconfig=" + configuration, "-unrealexe=" + str(editor),
         "-target=" + project.stem, "-cookflavor=" + args.cook_flavor,
@@ -453,23 +555,29 @@ def main():
     print("Output: " + str(output), flush=True)
     print("Baseline: " + str(output_root / "Releases" / version), flush=True)
     print("Log: " + str(log_path), flush=True)
-    print("Command: " + subprocess.list2cmdline(command), flush=True)
     ensure_android_geos(project_root, android, args.dry_run)
+    ensure_android_cesium(project_root, android, args.dry_run)
     prepare_cesium_cook_guard(project_root, args.dry_run)
     ensure_local_plugins(project_root, engine, args.dry_run)
+    print("Command: " + subprocess.list2cmdline(command), flush=True)
     if args.dry_run:
         return 0
     output.mkdir(parents=True, exist_ok=False)
     (project_root / cook_user).mkdir(parents=True, exist_ok=True)
     result = run_uat(command, project_root, log_path, environment)
     content = log_path.read_text(encoding="utf-8", errors="replace")
-    # Only a confirmed Cook failure permits one retry that skips the build.
-    if result and COOK_FAILURE.search(content):
+    blueprint_error = blueprint_compile_error(content)
+    # Exit code 25 identifies a Cook failure. Blueprint compiler errors need an asset fix.
+    if result == COOK_FAILURE_EXIT_CODE and not blueprint_error:
         retry_log = output_root / (output.name + "-CookRetry.log")
+        print("First Cook error: " + failure_summary(content), file=sys.stderr, flush=True)
         print("Cook failed; retrying once with -skipbuild. Log: " + str(retry_log), flush=True)
         result = run_uat(command + ["-skipbuild"], project_root, retry_log, environment)
         log_path = retry_log
         content = log_path.read_text(encoding="utf-8", errors="replace")
+        blueprint_error = blueprint_compile_error(content)
+    if blueprint_error:
+        result = result or COOK_FAILURE_EXIT_CODE
     # Niagara can report shader errors as warnings while UAT returns zero.
     shader_error = NIAGARA_COMPILE_FAILURE.search(content)
     if result == 0 and shader_error:
@@ -479,6 +587,10 @@ def main():
         apk = validate_apk(output, project, configuration, read_android_settings(project_root))
         print("Packaging succeeded: " + str(apk), flush=True)
     else:
+        if blueprint_error:
+            print("Blueprint compilation failed: " + blueprint_error, file=sys.stderr, flush=True)
+        else:
+            print("Build error: " + failure_summary(content), file=sys.stderr, flush=True)
         print("Packaging failed (%s). See %s" % (result, log_path), flush=True)
     return result
 

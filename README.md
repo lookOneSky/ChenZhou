@@ -13,7 +13,7 @@ Unreal Engine 5.8 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 安装依赖后，右键 `ChenZhou.uproject` 生成 Visual Studio 工程文件，再编译 `ChenZhouEditor`。
 
-本轮 UE 5.8 迁移完成工程、脚本和已确认的源码接口调整，仅做静态检查和命令预览，尚未编译验证。现有 5.4 编辑器需保存并关闭后再用 5.8 打开；旧模块需重新构建。本地 Cesium 仍为 2.15，与参考工程的定制 2.30 不同，DasApplication 等插件同步时还需核对配套的 Cesium 源码与原生库。
+本机 UE 5.8.4 的编辑器与 Android Development 模块已实际构建并通过链接。完整打包目前仍被 `Open_C` 关卡蓝图中缺失的 `GameModel.Send Data To Web` 函数阻塞，尚未生成本次 APK；需恢复该蓝图接口并刷新调用节点。本地 Cesium 为定制 2.30，原生库须与当前头文件配套。
 
 ## 本机配置
 
@@ -41,6 +41,8 @@ VR 与 Android 配置参考本机 `S:/CodeAll/GuangZhouGAJ`，使用同款 UE 5.
 
 缺少 Android GEOS 静态库时，在 JSON 的 `android.geos_root` 指定含匹配版本头文件及 `lib/Android/arm64-v8a/libgeos.a`、`libgeos_c.a` 的本地 SDK。脚本校验版本和静态库格式后仅复制缺失文件，提前报告依赖问题；当前使用参考工程 `GuangZhouGAJ` 的 GEOS 3.14.1。
 
+Cesium 的 Android 库由 `android.cesium_root` 指定的本地插件提供，当前使用参考工程的定制 2.30.0。脚本比对插件版本、全部原生头文件及静态库格式，补齐 `Source/ThirdParty/lib/Android-aarch64-Release`，保留已有且匹配的库；发现不匹配会提前停止。补库后会重新生成 UBT 构建信息，避免沿用缺少链接库的缓存。
+
 打包会先构建项目编辑器模块，再构建 Android 游戏。Android 兼容输入组件保留 JSON 辅助逻辑，手机不启用 WebRTC 串流，无需修改现有蓝图。
 
 Cook 范围为 `Content/MAP` 下的全部业务地图（含子目录）及其依赖；FluidFlux、FluidNinja 的 81 张第三方示例地图不作为打包入口。脚本会列出选中的地图，缺少业务地图时直接报错。
@@ -51,7 +53,7 @@ Android Cook 排除 VirtualProductionUtilities 和 Landmass 的蓝图笔刷工�
 
 脚本会为项目本地 Cesium 源码补齐 Cook 保护，烹饪时不拉取外部 3D Tiles 数据；地图中的 URL 保留，手机运行时仍需可访问的实际数据地址。
 
-安装包输出到 `Pack/年月日时分/`，日志保存在 `Pack/年月日时分-BuildCookRun.log`，发布基线保存在 `Pack/Releases/年月日时分/`。重复运行会为输出目录追加序号，保留已有产物；仅明确的 Cook 失败会跳过 Build 重试一次。`Pack/` 中的生成文件不提交 Git。
+安装包输出到 JSON 的 `android.output_directory`（当前为 `D:/UEPack/郴州水利VR`）下的 `年月日时分/`，日志为同目录下的 `年月日时分-BuildCookRun.log`，发布基线位于 `Releases/年月日时分/`。重复运行会为安装包、日志和发布基线统一追加序号，保留已有产物。已有 AutomationTool 运行时会等待其结束；仅明确的 Cook 失败会跳过 Build 重试一次。构建失败时会在末尾重显第一条具体错误；双击入口失败后保留窗口，自动化调用可追加 `--nopause`，退出码保持不变。`Pack/` 中的生成文件不提交 Git。
 
 PICO 通过 USB 连接并完成 ADB 授权后，运行 `PakAndroid.bat --collect-logs` 采集 logcat、设备权限和 Das 数据诊断日志，结果保存在 `Script/Logs/年月日时分/`。采集不安装或重启应用；可加 `--dry-run` 预览，多设备时在 JSON 中填写序列号。
 

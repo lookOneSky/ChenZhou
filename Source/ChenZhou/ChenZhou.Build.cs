@@ -8,7 +8,8 @@ public class ChenZhou : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "VictoryBPLibrary", "VaRest", "CesiumRuntime"});
+		// 主控公开继承 DasUnrealCore 的关卡控制类。
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "VictoryBPLibrary", "VaRest", "CesiumRuntime", "DasUnrealCore" });
 
 		// Android 输入兼容组件保留 Pixel Streaming 的 JSON 辅助功能。
 		PrivateDependencyModuleNames.AddRange(new string[] { "Json" });

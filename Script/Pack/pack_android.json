@@ -5,6 +5,7 @@
     "engine_root": "",
     "sdk_root": "",
     "geos_root": "S:/CodeAll/GuangZhouGAJ/Plugins/DasApplication/Source/ThirdParty/geos",
+    "cesium_root": "S:/CodeAll/GuangZhouGAJ/Plugins/cesium-unreal",
     "java_root": "F:/Soft/android-studio-2025.1.3.7/jbr"
   },
   "diagnostics": {

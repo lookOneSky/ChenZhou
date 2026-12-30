@@ -1,7 +1,7 @@
 {
 	"Category": "",
 	"Description": "",
-	"EngineAssociation": "5.8",
+	"EngineAssociation": "{A1CD8709-4DDA-0B43-8534-8FAF355E0B28}",
 	"FileVersion": 3,
 	"Modules": [
 		{
@@ -23,26 +23,7 @@
 		},
 		{
 			"Enabled": true,
-			"Name": "CesiumForUnreal",
-			"SupportedTargetPlatforms": [
-				"Win64",
-				"Mac",
-				"Linux",
-				"Android",
-				"IOS"
-			]
-		},
-		{
-			"Enabled": true,
 			"Name": "PythonScriptPlugin"
-		},
-		{
-			"Enabled": true,
-			"Name": "DasVRSpaceExtra",
-			"PlatformAllowList": [
-				"Win64",
-				"Android"
-			]
 		},
 		{
 			"Enabled": true,
@@ -51,23 +32,6 @@
 				"Win64",
 				"Android"
 			]
-		},
-		{
-			"Enabled": true,
-			"Name": "PixelStreaming",
-			"PlatformAllowList": [
-				"Win64",
-				"Linux",
-				"Mac"
-			]
-		},
-		{
-			"Enabled": true,
-			"Name": "DLSS"
-		},
-		{
-			"Enabled": true,
-			"Name": "NIS"
 		},
 		{
 			"Enabled": true,
