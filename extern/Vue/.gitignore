@@ -1,0 +1,7 @@
+node_modules/
+/dist/
+/._cache_py.exe
+test-results/
+playwright-report/
+__pycache__/
+*.log
