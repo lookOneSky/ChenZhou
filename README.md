@@ -25,15 +25,29 @@ Unreal Engine 5.8 工程，包含洪水时序数据读取与相关 C++ 类型。
 
 单机正面、地面、左侧、右侧的 nDisplay 脚本位于 [Script/ndisplay](Script/ndisplay/README.md)，生成配置保存在 `Config/nDisplay/FourSurface.ndisplay`。在脚本目录的 `settings.json` 中设置正面宽高、地面纵深及两侧宽度，运行 `Generate.bat` 更新配置，或运行 `Launch.bat` 生成并启动四面输出。项目已启用 nDisplay 和编辑器中的 Switchboard。
 
+## Dedicated Server 打包
+
+运行 [PackDedicatedServer.bat](Script/Pack/Server/PackDedicatedServer.bat) 构建并验证 Win64 专服，默认 Development、2048 MiB 部署上限。可通过 [VerifyDedicatedServer.bat](Script/Pack/Server/VerifyDedicatedServer.bat) 单独复验已有归档。配置、产物和验证范围见 [DedicatedServer.md](Script/Pack/Server/DedicatedServer.md)。
+
+## Windows 打包
+
+运行 [PackWindow.bat](Script/Pack/Window/PackWindow.bat) 打包 Win64 游戏，默认 Development；追加 `--dry-run --nopause` 可预览。完成后运行成品目录中与 `ChenZhou`、`Engine` 同级的 `StartWindow.bat`，自动启用 nDisplay，沿用正面、地面、左侧、右侧各 960×540 的四视口配置。输出路径和用法见 [Window.md](Script/Pack/Window/Window.md)，设置位于 [pack_window.json](Script/Pack/Window/pack_window.json)。
+
 ## Android 打包
 
 VR 与 Android 配置参考本机 `S:/CodeAll/GuangZhouGAJ`，使用同款 UE 5.8，保留郴州地图、GameInstance、桌面输入及 Pixel Streaming 兼容组件。项目启用 DasVRSpaceExtra 与 PicoSpatialAudio，需准备完整的 DasUnreal、DasApplication、DasVRSpace、DasWaseBase 和 PICO SDK 依赖；插件源码与资源需兼容 UE 5.8。
 
 默认以 VR 模式启动，加入 PICO 手柄映射并关闭虚拟触摸摇杆。移动端使用 Vulkan / ARM64、Mobile Multi-View 和 LDR；Android 性能参数与参考工程一致，MSAA 为 1、PICO 分辨率倍率为 0.55，保留 Niagara GPU 粒子。
 
-运行 [Script/Pack/PakAndroid.bat](Script/Pack/PakAndroid.bat)，默认打包 Development / ASTC；`PakAndroid.bat shipping` 使用 Shipping，`PakAndroid.bat debug ETC2` 保留 DebugGame / ETC2 用法，追加 `--dry-run` 可预览命令。默认配置及日志采集参数位于 [pack_android.json](Script/Pack/pack_android.json)。脚本使用工程关联的 Unreal Engine，可通过环境变量 `UE_ENGINE_ROOT` 指定引擎安装目录。需要完整场景资源及 UE 5.8 对应的 Android SDK、NDK 和 JDK。
+运行 [Script/Pack/Android/PakAndroid.bat](Script/Pack/Android/PakAndroid.bat)，默认打包 Development / ASTC；`PakAndroid.bat shipping` 使用 Shipping，`PakAndroid.bat debug ETC2` 保留 DebugGame / ETC2 用法，追加 `--dry-run` 可预览命令。默认配置及日志采集参数位于 [pack_android.json](Script/Pack/Android/pack_android.json)。脚本使用工程关联的 Unreal Engine，可通过环境变量 `UE_ENGINE_ROOT` 指定引擎安装目录。需要完整场景资源及 UE 5.8 对应的 Android SDK、NDK 和 JDK。
 
-[Config/Android/AndroidEngine.ini](Config/Android/AndroidEngine.ini) 固定使用编译 SDK 36 与 Build-tools 36.0.0；NDK 使用 `27.2.12479018`（r27c），JDK 使用 21，与参考工程和本机 UE 5.8 的 `Engine/Config/Android/Android_SDK.json` 一致。Min / Target SDK 按参考工程设为 29，数据打入 APK。脚本仅为打包子进程设置工具链环境，不修改系统环境变量。
+定位启动崩溃时运行 [Script/Pack/Android/PackAndroidDebug.bat](Script/Pack/Android/PackAndroidDebug.bat)，默认打包 DebugGame / ASTC，复用上述配置、日志和失败处理；`PackAndroidDebug.bat ETC2` 切换纹理格式，追加 `--dry-run` 预览。安装产物目录内的 DebugGame APK 并复现崩溃后，运行 `PackAndroidDebug.bat --collect-logs` 采集设备日志。保留该次打包目录中的 `*_Symbols_v*/` 和 `SymbolizeCrashDump_*.bat`，还原原生调用栈时必须使用与崩溃 APK 匹配的符号，后续打包的符号不能混用。
+
+仅更新原生代码时运行 [PackAnroidDebugApkOnly.bat](Script/Pack/Android/PackAnroidDebugApkOnly.bat)，默认 DebugGame / ASTC；支持 `ETC2`、`--dry-run` 和 `--collect-logs`。此入口通过临时参数关闭数据嵌入 APK，跳过 Cook、Stage、Pak/IoStore、OBB 生成与归档、发布基线和编辑器构建；保留 APK、调试符号及日志。运行产物目录内的 `Install_ChenZhou-Android-DebugGame-arm64.bat` 仅执行 `adb install -r`，保留设备上的 OBB 和应用数据；可传设备序列号作为首个参数。
+
+APK-only 要求设备已具备对应纹理格式的外置 OBB，且包名、StoreVersion（含 ARM64 偏移）和签名与原安装一致。当前常规完整包默认把数据嵌入 APK，首次切换需先部署匹配的外置 OBB 到 `/sdcard/Android/obb/<包名>/main.<版本号>.<包名>.obb`（可从当前已安装 APK 提取 `assets/main.obb.png` 并按此命名，有 patch/overflow 时一并部署）；资源、蓝图、反射类型布局或 Cook 配置变化后需重新完整打包并更新资源，不能只换 APK。新脚本不自动连接或安装设备。
+
+[Config/Android/AndroidEngine.ini](Config/Android/AndroidEngine.ini) 固定使用编译 SDK 36 与 Build-tools 36.0.0；NDK 使用 `27.2.12479018`（r27c），JDK 使用 21，与参考工程和本机 UE 5.8 的 `Engine/Config/Android/Android_SDK.json` 一致。Min / Target SDK 按参考工程设为 29，常规完整包的数据打入 APK。脚本仅为打包子进程设置工具链环境，不修改系统环境变量。
 
 打包子进程的代理排除项包含 `localhost`、`127.0.0.1`、`::1` 和 `[::1]`，供 UAT 直接访问本地 Zen 服务，并保留已有的其他代理排除项。
 
@@ -55,7 +69,7 @@ Android Cook 排除 VirtualProductionUtilities 和 Landmass 的蓝图笔刷工�
 
 安装包输出到 JSON 的 `android.output_directory`（当前为 `D:/UEPack/郴州水利VR`）下的 `年月日时分/`，日志为同目录下的 `年月日时分-BuildCookRun.log`，发布基线位于 `Releases/年月日时分/`。重复运行会为安装包、日志和发布基线统一追加序号，保留已有产物。已有 AutomationTool 运行时会等待其结束；仅明确的 Cook 失败会跳过 Build 重试一次。构建失败时会在末尾重显第一条具体错误；双击入口失败后保留窗口，自动化调用可追加 `--nopause`，退出码保持不变。`Pack/` 中的生成文件不提交 Git。
 
-PICO 通过 USB 连接并完成 ADB 授权后，运行 `PakAndroid.bat --collect-logs` 采集 logcat、设备权限和 Das 数据诊断日志，结果保存在 `Script/Logs/年月日时分/`。采集不安装或重启应用；可加 `--dry-run` 预览，多设备时在 JSON 中填写序列号。
+PICO 通过 USB 连接并完成 ADB 授权后，运行 `PakAndroid.bat --collect-logs` 采集完整 logcat、独立 crash 缓冲区、UE `Saved/Logs`、设备权限和 Das 数据诊断日志，结果保存在 `Script/Logs/年月日时分/`。UE 日志从三种常见外部存储路径尝试拉取到 `UELogsExternal*/`，缺失路径和读取失败会记录在采集结果中。采集不安装或重启应用；可加 `--dry-run` 预览，多设备时在 JSON 中填写序列号。
 
 部分水体和水下后处理材质使用 ES3.1 不支持的 SceneColor / GBuffer 功能，Cook 会记录警告并使用默认材质；对应效果仍需移动端材质适配。当前场景还引用 `C:/3DTiles/`、`D:/3DTiles/` 外部数据，这些盘符路径不能在 Android 上使用，数据也不会自动进入 APK/OBB，需要另行提供手机可访问的数据源。
 

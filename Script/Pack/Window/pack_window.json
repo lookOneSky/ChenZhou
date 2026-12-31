@@ -1,0 +1,8 @@
+{
+  "windows": {
+    "configuration": "Development",
+    "output_directory": "D:/UEPack/郴州水利VR/Windows",
+    "engine_root": "",
+    "ndisplay_settings": "Script/ndisplay/settings.json"
+  }
+}

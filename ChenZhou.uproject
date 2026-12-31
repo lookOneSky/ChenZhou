@@ -28,6 +28,9 @@
 		{
 			"Enabled": true,
 			"Name": "PicoSpatialAudio",
+			"TargetDenyList": [
+				"Server"
+			],
 			"PlatformAllowList": [
 				"Win64",
 				"Android"
@@ -36,9 +39,24 @@
 		{
 			"Enabled": true,
 			"Name": "nDisplay",
+			"TargetDenyList": [
+				"Server"
+			],
 			"SupportedTargetPlatforms": [
 				"Win64",
 				"Linux"
+			]
+		},
+		{
+			"Enabled": true,
+			"Name": "NNEDenoiser",
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"Linux",
+				"Mac"
+			],
+			"TargetDenyList": [
+				"Server"
 			]
 		},
 		{

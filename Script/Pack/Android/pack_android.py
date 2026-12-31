@@ -354,18 +354,25 @@ def read_android_settings(project_root):
     return settings
 
 
-def validate_apk(archive, project, configuration, android_settings):
-    """Reject incomplete APKs even when UAT reports success."""
+def android_apk_name(project, configuration):
     suffix = "" if configuration == "Development" else "-Android-" + configuration
-    expected = project.stem + suffix + "-arm64.apk"
+    return project.stem + suffix + "-arm64.apk"
+
+
+def validate_apk(archive, project, configuration, android_settings, apk_only=False):
+    """Reject incomplete APKs even when UAT reports success."""
+    expected = android_apk_name(project, configuration)
     candidates = list(archive.rglob(expected))
     if len(candidates) != 1:
         raise RuntimeError("Expected one archived APK: " + expected)
     apk = candidates[0]
     inside_apk = android_settings.get("bPackageDataInsideApk", "False").casefold() == "true"
     with zipfile.ZipFile(apk) as package:
+        if apk_only and any(name.startswith("assets/") and name.endswith(".obb.png")
+                            for name in package.namelist()):
+            raise RuntimeError("APK-only output unexpectedly contains embedded OBB data: " + str(apk))
         required = {"AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libUnreal.so"}
-        if inside_apk:
+        if inside_apk and not apk_only:
             required.add("assets/main.obb.png")
         missing = required - set(package.namelist())
         if missing:
@@ -373,9 +380,34 @@ def validate_apk(archive, project, configuration, android_settings):
         damaged = package.testzip()
         if damaged:
             raise RuntimeError("APK CRC check failed: " + damaged)
-    if not inside_apk and not any(archive.rglob("*.obb")):
+    if apk_only and any(archive.rglob("*.obb")):
+        raise RuntimeError("APK-only output unexpectedly contains an OBB: " + str(archive))
+    if not apk_only and not inside_apk and not any(archive.rglob("*.obb")):
         raise RuntimeError("Android data is external, but no OBB was archived: " + str(archive))
     return apk
+
+
+def write_apk_only_installer(apk, adb, serial=""):
+    """Replace UAT's full installer so updates preserve device OBBs and app data."""
+    installer = apk.with_name("Install_" + apk.stem + ".bat")
+    lines = [
+        "@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
+        "rem APK update only. Keep the matching external OBB already on the device.",
+        "rem Optional first argument: ADB device serial.",
+        'set "ADB=' + str(adb).replace("%", "%%") + '"',
+        'if not exist "%ADB%" set "ADB=adb"',
+        'set "DEVICE_SERIAL=' + serial.replace("%", "%%") + '"',
+        'if not "%~1"=="" set "DEVICE_SERIAL=%~1"',
+        "if defined DEVICE_SERIAL (",
+        '    "%ADB%" -s "%DEVICE_SERIAL%" install -r "%~dp0' + apk.name.replace("%", "%%") + '"',
+        ") else (",
+        '    "%ADB%" install -r "%~dp0' + apk.name.replace("%", "%%") + '"',
+        ")", 'set "INSTALL_RESULT=%errorlevel%"',
+        'if not "%INSTALL_RESULT%"=="0" pause',
+        "exit /b %INSTALL_RESULT%",
+    ]
+    installer.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+    return installer
 
 
 def resolve_adb(project_root, requested):
@@ -414,7 +446,7 @@ def collect_logs(project_root, project, config, dry_run):
     serial = settings.get("device_serial", "")
     print("Package: " + package + "\nADB: " + adb + "\nLogs: " + str(output), flush=True)
     if dry_run:
-        print("Would read logcat, device/permission information, /sdcard/Das and Saved/Diagnostics logs.")
+        print("Would read logcat (all/crash buffers), device/permission information, /sdcard/Das, Saved/Logs and Saved/Diagnostics logs.")
         return 0
     devices = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=30,
                              encoding="utf-8", errors="replace")
@@ -448,6 +480,7 @@ def collect_logs(project_root, project, config, dry_run):
             return ""
 
     logcat = capture("Logcat.txt", ["logcat", "-d", "-v", "threadtime", "-b", "all"])
+    capture("Crash.txt", ["logcat", "-d", "-v", "threadtime", "-b", "crash"])
     filtered = [line for line in logcat.splitlines()
                 if re.search(r"DasTilesDiag|Cesium|LogHttp|Permission denied|EACCES|FATAL EXCEPTION", line, re.I)]
     (output / "TilesetFiltered.txt").write_text("\n".join(filtered) + "\n", encoding="utf-8")
@@ -465,6 +498,7 @@ def collect_logs(project_root, project, config, dry_run):
     shared = capture("DiagnosticsShared.log", ["shell", "cat", "/sdcard/Das/Diagnostics/DasTilesetDiagnostics.log"])
     diagnostic_found = bool(shared.strip())
     for index, saved in enumerate(saved_roots, 1):
+        capture(f"UELogsExternal{index}.txt", ["pull", f"{saved}/Logs", str(output / f"UELogsExternal{index}")])
         content = capture(f"DiagnosticsExternal{index}.log", ["shell", "cat", f"{saved}/Diagnostics/DasTilesetDiagnostics.log"])
         diagnostic_found = diagnostic_found or bool(content.strip())
     internal = f"files/UnrealGame/{project.stem}/{project.stem}/Saved/Diagnostics/DasTilesetDiagnostics.log"
@@ -491,10 +525,12 @@ def main():
     parser.add_argument("--engine-root", help="Override the detected engine installation for this project version")
     parser.add_argument("--java-root", type=Path, help="Override android.java_root with a JDK 21 installation")
     parser.add_argument("--collect-logs", action="store_true", help="Only collect Pico diagnostics through ADB")
+    parser.add_argument("--apk-only", action="store_true",
+                        help="Build only the APK; skip Cook/Stage/OBBs and reuse matching external device data")
     parser.add_argument("--dry-run", action="store_true", help="Print the command without changing files or packaging")
     parser.add_argument("--nopause", "-nopause", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    project_root = Path(__file__).resolve().parents[2]
+    project_root = Path(__file__).resolve().parents[3]
     project = project_root / "ChenZhou.uproject"
     if not project.is_file():
         raise RuntimeError("Project was not found: " + str(project))
@@ -506,17 +542,19 @@ def main():
     if not isinstance(requested, str) or requested.casefold() not in configurations:
         raise RuntimeError("android.configuration must be Development, Shipping, or DebugGame.")
     configuration = configurations[requested.casefold()]
-    # Cook every business map and its dependencies instead of vendor samples.
-    content_root = project_root / "Content"
-    map_files = sorted((content_root / "MAP").rglob("*.umap"), key=lambda path: path.as_posix().casefold())
-    maps = ["/Game/" + path.relative_to(content_root).with_suffix("").as_posix() for path in map_files]
-    if not maps:
-        raise RuntimeError("No business maps were found under Content/MAP. Restore the complete project content before packaging.")
+    maps = []
+    if not args.apk_only:
+        # Cook every business map and its dependencies instead of vendor samples.
+        content_root = project_root / "Content"
+        map_files = sorted((content_root / "MAP").rglob("*.umap"), key=lambda path: path.as_posix().casefold())
+        maps = ["/Game/" + path.relative_to(content_root).with_suffix("").as_posix() for path in map_files]
+        if not maps:
+            raise RuntimeError("No business maps were found under Content/MAP. Restore the complete project content before packaging.")
     android = config.get("android", {})
     engine = find_engine(project, args.engine_root or android.get("engine_root"))
     environment, overrides = android_environment(engine, android, args.java_root)
     editor = engine / "Binaries/Win64/UnrealEditor-Cmd.exe"
-    if not editor.is_file():
+    if not args.apk_only and not editor.is_file():
         raise RuntimeError("Command-line editor was not found: " + str(editor))
     output_root = Path(android.get("output_directory", "Pack")).expanduser()
     if not output_root.is_absolute():
@@ -534,15 +572,25 @@ def main():
         "BuildCookRun", "-project=" + str(project),
         "-noP4", "-nocompile", "-utf8output", "-platform=Android",
         # Reevaluate native SDK libraries even after an interrupted dependency restore.
-        "-UbtArgs=-NoUBTMakefiles",
-        "-build", "-cook", "-map=" + "+".join(maps), "-CookCultures=en", "-unversionedcookedcontent", "-pak", "-compressed",
-        "-manifests", "-stage", "-package", "-clientconfig=" + configuration, "-unrealexe=" + str(editor),
+        "-UbtArgs=-NoUBTMakefiles" + (" -NoObbs" if args.apk_only else ""),
+        "-build", "-package", "-clientconfig=" + configuration,
         "-target=" + project.stem, "-cookflavor=" + args.cook_flavor,
-        "-AdditionalCookerOptions=-CustomConfig=AndroidCook -UserDir=" + cook_user.as_posix(),
         "-archive", "-archivedirectory=" + str(output),
-        "-iostore", "-nocompileuat",
-        "-createreleaseversionroot=" + str(output_root / "Releases"), "-createreleaseversion=" + version,
+        "-nocompileuat",
     ]
+    if args.apk_only:
+        # NoObbs skips both OBB creation and archiving. Native Android file IO
+        # still mounts existing external OBBs using the unchanged package version.
+        command.extend(["-NoObbs", "-skipcook", "-skipstage", "-skippak", "-skipiostore", "-skipbuildeditor"])
+        runtime_section = "-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]:"
+        overrides.extend([runtime_section + "bPackageDataInsideApk=False", runtime_section + "bEnableBundle=False"])
+    else:
+        command.extend([
+            "-cook", "-map=" + "+".join(maps), "-CookCultures=en", "-unversionedcookedcontent", "-pak", "-compressed",
+            "-manifests", "-stage", "-unrealexe=" + str(editor), "-iostore",
+            "-AdditionalCookerOptions=-CustomConfig=AndroidCook -UserDir=" + cook_user.as_posix(),
+            "-createreleaseversionroot=" + str(output_root / "Releases"), "-createreleaseversion=" + version,
+        ])
     if configuration == "Shipping":
         command.append("-nodebuginfo")
     if (engine / "Build/InstalledBuild.txt").is_file():
@@ -551,24 +599,42 @@ def main():
     print("Project: " + str(project), flush=True)
     print("Engine: " + str(engine), flush=True)
     print("Configuration: " + configuration + " / Android " + args.cook_flavor, flush=True)
-    print("Business maps (%s):\n%s" % (len(maps), "\n".join(maps)), flush=True)
+    if args.apk_only:
+        print("APK only: Cook, Stage, Pak/IoStore, OBB creation and release baseline are skipped.", flush=True)
+        print("Requires matching external OBB data on the device; keep package name, store version and signing key unchanged.", flush=True)
+        print("If the previous APK contained its data, deploy that data as external OBBs once before updating the APK.", flush=True)
+    else:
+        print("Business maps (%s):\n%s" % (len(maps), "\n".join(maps)), flush=True)
     print("Output: " + str(output), flush=True)
-    print("Baseline: " + str(output_root / "Releases" / version), flush=True)
+    if not args.apk_only:
+        print("Baseline: " + str(output_root / "Releases" / version), flush=True)
     print("Log: " + str(log_path), flush=True)
     ensure_android_geos(project_root, android, args.dry_run)
     ensure_android_cesium(project_root, android, args.dry_run)
-    prepare_cesium_cook_guard(project_root, args.dry_run)
+    if not args.apk_only:
+        prepare_cesium_cook_guard(project_root, args.dry_run)
     ensure_local_plugins(project_root, engine, args.dry_run)
     print("Command: " + subprocess.list2cmdline(command), flush=True)
     if args.dry_run:
         return 0
     output.mkdir(parents=True, exist_ok=False)
-    (project_root / cook_user).mkdir(parents=True, exist_ok=True)
+    if args.apk_only:
+        diagnostics = config.get("diagnostics", {})
+        requested_adb = diagnostics.get("adb")
+        apk_only_adb = (resolve_adb(project_root, requested_adb) if requested_adb else
+                        str(Path(environment["ANDROID_HOME"]) / "platform-tools/adb.exe"))
+        # NoObbs skips generating the installer, but UAT still archives it.
+        # Supply the safe installer before UAT, including for the first build.
+        source_apk = project_root / "Binaries/Android" / android_apk_name(project, configuration)
+        source_apk.parent.mkdir(parents=True, exist_ok=True)
+        write_apk_only_installer(source_apk, apk_only_adb, diagnostics.get("device_serial", ""))
+    else:
+        (project_root / cook_user).mkdir(parents=True, exist_ok=True)
     result = run_uat(command, project_root, log_path, environment)
     content = log_path.read_text(encoding="utf-8", errors="replace")
     blueprint_error = blueprint_compile_error(content)
     # Exit code 25 identifies a Cook failure. Blueprint compiler errors need an asset fix.
-    if result == COOK_FAILURE_EXIT_CODE and not blueprint_error:
+    if not args.apk_only and result == COOK_FAILURE_EXIT_CODE and not blueprint_error:
         retry_log = output_root / (output.name + "-CookRetry.log")
         print("First Cook error: " + failure_summary(content), file=sys.stderr, flush=True)
         print("Cook failed; retrying once with -skipbuild. Log: " + str(retry_log), flush=True)
@@ -584,7 +650,10 @@ def main():
         print("Niagara shader compilation failed: " + shader_error.group(0), file=sys.stderr, flush=True)
         result = 7
     if result == 0:
-        apk = validate_apk(output, project, configuration, read_android_settings(project_root))
+        apk = validate_apk(output, project, configuration, read_android_settings(project_root), args.apk_only)
+        if args.apk_only:
+            installer = write_apk_only_installer(apk, apk_only_adb, diagnostics.get("device_serial", ""))
+            print("APK update installer (keeps device data): " + str(installer), flush=True)
         print("Packaging succeeded: " + str(apk), flush=True)
     else:
         if blueprint_error:

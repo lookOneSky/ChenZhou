@@ -229,11 +229,14 @@ def find_engine(settings):
     raise ValueError(f"engine_dir: UE {association} was not found in the registry or Launcher manifest; enter its installation path")
 
 
-def build_launch_command(editor, config, config_path):
-    """Use the project engine with nDisplay input and borderless overrides."""
+def build_launch_command(editor, config, config_path, packaged=False):
+    """Share nDisplay overrides between editor games and packaged executables."""
     window = config["nDisplay"]["cluster"]["nodes"]["node_0"]["window"]
-    return [
-        str(editor), str(PROJECT_PATH), "-game", "-dc_cluster", "-dc_dev_mono",
+    command = [str(editor)]
+    if not packaged:
+        command.extend([str(PROJECT_PATH), "-game"])
+    return command + [
+        "-dc_cluster", "-dc_dev_mono",
         f"-dc_cfg={config_path}", "-dc_node=node_0", "-nosplash", "-fixedseed",
         "-ini:Engine:[/Script/Engine.Engine]:GameEngine=/Script/DisplayCluster.DisplayClusterGameEngine,"
         "[/Script/Engine.Engine]:GameViewportClientClassName=/Script/DisplayCluster.DisplayClusterViewportClient,"

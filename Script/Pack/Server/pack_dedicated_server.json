@@ -1,0 +1,13 @@
+{
+  "server": {
+    "configuration": "Development",
+    "output_directory": "D:/UEPack/郴州水利VR/DedicatedServer",
+    "engine_root": "",
+    "maps": [
+      "/Game/MAP/Map_Main"
+    ],
+    "max_package_mib": 2048,
+    "verification_timeout_seconds": 90,
+    "minimum_alive_seconds": 5
+  }
+}

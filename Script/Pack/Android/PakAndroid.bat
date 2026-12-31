@@ -23,7 +23,7 @@ if defined PACK_PYTHON (
 )
 
 rem Discover the project's registered engine when Python is absent from PATH.
-set "PACK_PROJECT=%~dp0..\..\ChenZhou.uproject"
+set "PACK_PROJECT=%~dp0..\..\..\ChenZhou.uproject"
 for /f "usebackq delims=" %%E in (`^
     cd /d "%SystemRoot%\System32\WindowsPowerShell\v1.0" ^&^& ^
     .\powershell.exe -NoProfile -NonInteractive -Command ^
