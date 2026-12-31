@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+    <buildGradleAdditions>
+        <insert><![CDATA[
+// Correct only the generated app source; leave the shared Unreal installation intact.
+// AndroidFileServer copies this file into its separate helper project, which has no WebView.
+if (!rootProject.projectDir.absolutePath.replace('\\', '/').contains('/AFSProject')) {
+def webViewSource = project.file('src/main/java/com/epicgames/unreal/WebViewControl.java')
+if (!webViewSource.isFile()) {
+    throw new GradleException('ChenZhou: generated WebViewControl.java is missing')
+}
+def webViewCode = webViewSource.getText('UTF-8').replace('\r\n', '\n')
+def webViewMarker = '// ChenZhou WebView offscreen fix v2.'
+if (!webViewCode.contains(webViewMarker)) {
+    def webViewReplacements = [
+        'public boolean bBitmapDraw = false;': '''public boolean bBitmapDraw = false;
+        private boolean surfaceSizeLogged = false;''',
+        'mSurface.unlockCanvasAndPost(glAttachedCanvas);': '''} finally {
+                        glAttachedCanvas.restoreToCount(canvasSave);
+                        mSurface.unlockCanvasAndPost(glAttachedCanvas);
+                    }''',
+        'float xScale = glAttachedCanvas.getWidth() / (float) canvas.getWidth();': '''// ChenZhou WebView offscreen fix v2.
+                    // Use the WebView size, independent of the host Canvas.
+                    if (getWidth() <= 0 || getHeight() <= 0) {
+                        mSurface.unlockCanvasAndPost(glAttachedCanvas);
+                        return;
+                    }
+                    float xScale = glAttachedCanvas.getWidth() / (float) getWidth();
+                    float yScale = glAttachedCanvas.getHeight() / (float) getHeight();
+                    if (!surfaceSizeLogged) {
+                        android.util.Log.i("UEWebView", "surface=" + glAttachedCanvas.getWidth() + "x" + glAttachedCanvas.getHeight()
+                            + " view=" + getWidth() + "x" + getHeight()
+                            + " incoming=" + canvas.getWidth() + "x" + canvas.getHeight()
+                            + " scale=" + xScale + "," + yScale);
+                        surfaceSizeLogged = true;
+                    }''',
+        'glAttachedCanvas.scale(xScale, xScale);': '''int canvasSave = glAttachedCanvas.save();
+                    try {
+                        // Clear transparent pixels left by previous page layouts.
+                        glAttachedCanvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
+                        glAttachedCanvas.scale(xScale, yScale);''',
+        '//GameActivity.Log.debug("Matrix:");': '''android.util.Log.i("UEWebView", "texture=" + mTextureWidth + "x" + mTextureHeight
+                    + " initial=" + initialWidth + "x" + initialHeight
+                    + " transform=" + java.util.Arrays.toString(mTransformMatrix));'''
+    ]
+    webViewReplacements.each { original, replacement ->
+        if (webViewCode.count(original) != 1) {
+            throw new GradleException('ChenZhou: WebView source changed; review the offscreen draw patch: ' + original)
+        }
+        webViewCode = webViewCode.replace(original, replacement)
+    }
+    webViewSource.write(webViewCode, 'UTF-8')
+}
+// Forward ray hover to the same native WebView without changing the shared engine.
+def hoverMarker = '// ChenZhou native ray hover v1.'
+if (!webViewCode.contains(hoverMarker)) {
+    def hoverReplacements = [
+        'webView = new GLWebView(GameActivity.Get());': '''webView = new GLWebView(GameActivity.Get());
+                webView.addJavascriptInterface(new ChenZhouPointerBridge(), "ChenZhouPointer");''',
+        'public void SendTouchEvent(int event, float x, float y)': '''// ChenZhou native ray hover v1.
+    public class ChenZhouPointerBridge {
+        private boolean hovering = false;
+
+        @android.webkit.JavascriptInterface
+        public void move(final double u, final double v) {
+            GameActivity.Get().runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (webView == null || !webView.IsAndroid3DBrowser) return;
+                    boolean inside = u >= 0 && u < 1 && v >= 0 && v < 1;
+                    if (!inside && !hovering) return;
+                    float x = inside ? (float)(u * webView.getWidth()) : -1;
+                    float y = inside ? (float)(v * webView.getHeight()) : -1;
+                    if (inside && !hovering) sendHover(MotionEvent.ACTION_HOVER_ENTER, x, y);
+                    // Chromium updates :hover on MOVE, including the first sample and the exit.
+                    sendHover(MotionEvent.ACTION_HOVER_MOVE, x, y);
+                    if (!inside) sendHover(MotionEvent.ACTION_HOVER_EXIT, x, y);
+                    hovering = inside;
+                }
+            });
+        }
+
+        private void sendHover(int action, float x, float y) {
+            MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
+            pointer.id = 0;
+            pointer.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+            MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+            coords.x = x;
+            coords.y = y;
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent motion = MotionEvent.obtain(now, now, action, 1,
+                new MotionEvent.PointerProperties[]{pointer}, new MotionEvent.PointerCoords[]{coords},
+                0, 0, 1, 1, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0);
+            try {
+                // Use real mouse input so Chromium also emits trusted mouseenter/leave.
+                webView.dispatchGenericMotionEvent(motion);
+            } finally {
+                motion.recycle();
+            }
+        }
+    }
+
+    public void SendTouchEvent(int event, float x, float y)'''
+    ]
+    hoverReplacements.each { original, replacement ->
+        if (webViewCode.count(original) != 1) {
+            throw new GradleException('ChenZhou: WebView source changed; review the hover patch: ' + original)
+        }
+        webViewCode = webViewCode.replace(original, replacement)
+    }
+    webViewSource.write(webViewCode, 'UTF-8')
+}
+}
+]]></insert>
+    </buildGradleAdditions>
+</root>
